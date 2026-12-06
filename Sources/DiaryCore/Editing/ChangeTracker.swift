@@ -6,10 +6,9 @@ public struct ChangeTracker<Value: Equatable> {
 
     public init(saved: Value) { self.saved = saved }
 
-    /// True (and remembers `value`) when it differs from the last saved one.
-    public mutating func shouldSave(_ value: Value) -> Bool {
-        guard value != saved else { return false }
-        saved = value
-        return true
-    }
+    /// True when `value` differs from the last saved one.
+    public func isChanged(_ value: Value) -> Bool { value != saved }
+
+    /// Call only after the save succeeded, so a failed save is retried.
+    public mutating func markSaved(_ value: Value) { saved = value }
 }

@@ -30,7 +30,7 @@ struct NoteEditorView: View {
                 onDismiss: { model.dismiss(mentionID: $0) }
             )
         }
-        .onChange(of: weightText) { _, text in draft.weight = WeightInput.parse(text) }
+        .onChange(of: weightText) { _, text in draft.weight = WeightInput.apply(text, current: draft.weight) }
         .onChange(of: draft) { _, _ in scheduleSave() }
         .onDisappear { flush() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in flush() }
@@ -68,6 +68,7 @@ struct NoteEditorView: View {
 
     private func saveIfChanged() {
         saveTask = nil
-        if tracker.shouldSave(draft) { model.noteChanged(draft) }
+        guard tracker.isChanged(draft) else { return }
+        if model.noteChanged(draft) { tracker.markSaved(draft) }
     }
 }

@@ -54,16 +54,20 @@ final class AppModel: ObservableObject {
 
     func newNote() -> Note { Note(space: .knowledge, kind: .note) }
 
-    func noteChanged(_ note: Note) {
+    /// Returns false only when saving failed.
+    @discardableResult
+    func noteChanged(_ note: Note) -> Bool {
         let exists = ((try? repository.all(in: note.space)) ?? []).contains { $0.id == note.id }
         if !exists, note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           note.weight == nil, note.mood == nil { return }
+           note.weight == nil, note.mood == nil { return true }
         do {
             try repository.save(note)
             reload()
             onNoteSaved?(note)
+            return true
         } catch {
             errorMessage = "Could not save"
+            return false
         }
     }
 
