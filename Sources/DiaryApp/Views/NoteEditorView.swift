@@ -7,10 +7,12 @@ struct NoteEditorView: View {
     @State private var draft: Note
     @State private var weightText: String
     @State private var saveTask: Task<Void, Never>?
+    @State private var tracker: ChangeTracker<Note>
     let showTrackers: Bool
 
     init(note: Note, showTrackers: Bool = false) {
         _draft = State(initialValue: note)
+        _tracker = State(initialValue: ChangeTracker(saved: note))
         _weightText = State(initialValue: WeightInput.format(note.weight))
         self.showTrackers = showTrackers
     }
@@ -31,6 +33,7 @@ struct NoteEditorView: View {
         .onChange(of: weightText) { _, text in draft.weight = WeightInput.parse(text) }
         .onChange(of: draft) { _, _ in scheduleSave() }
         .onDisappear { flush() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in flush() }
     }
 
     private var trackerFields: some View {
@@ -50,18 +53,21 @@ struct NoteEditorView: View {
 
     private func scheduleSave() {
         saveTask?.cancel()
-        let snapshot = draft
         saveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled else { return }
-            model.noteChanged(snapshot)
+            saveIfChanged()
         }
     }
 
     private func flush() {
-        guard saveTask != nil else { return }
         saveTask?.cancel()
         saveTask = nil
-        model.noteChanged(draft)
+        saveIfChanged()
+    }
+
+    private func saveIfChanged() {
+        saveTask = nil
+        if tracker.shouldSave(draft) { model.noteChanged(draft) }
     }
 }
