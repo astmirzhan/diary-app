@@ -13,6 +13,8 @@ final class AppModel: ObservableObject {
     @Published var section: Section = .today
     @Published var selectedNoteID: UUID?
     @Published private(set) var notes: [Note] = []
+    /// Changes on every "New note" click so the editor starts a fresh draft.
+    @Published private(set) var newNoteToken = UUID()
     @Published var errorMessage: String?
 
     /// Task 7 sets this; called after a note is saved.
@@ -43,6 +45,11 @@ final class AppModel: ObservableObject {
 
     func today() -> Note {
         (try? repository.day(Self.todayKey())) ?? Note(space: .personal, kind: .day, day: Self.todayKey())
+    }
+
+    func startNewNote() {
+        section = .newNote
+        newNoteToken = UUID()
     }
 
     func newNote() -> Note { Note(space: .knowledge, kind: .note) }

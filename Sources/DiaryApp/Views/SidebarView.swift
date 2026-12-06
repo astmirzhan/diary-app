@@ -18,6 +18,10 @@ struct SidebarView: View {
             List(selection: Binding(get: { model.section }, set: { if let s = $0 { model.section = s } })) {
                 ForEach(items, id: \.1) { title, section, icon in
                     Label(title, systemImage: icon).tag(section)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if section == .newNote { model.startNewNote() } else { model.section = section }
+                        }
                 }
             }
             .listStyle(.sidebar)

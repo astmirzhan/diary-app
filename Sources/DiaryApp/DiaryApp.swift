@@ -58,7 +58,7 @@ struct RootView: View {
     @ViewBuilder private var detail: some View {
         switch model.section {
         case .today: TodayView().id(model.space)
-        case .newNote: NewNoteView().id(model.space)
+        case .newNote: NewNoteView().id(model.newNoteToken)
         case .notes: NotesListView()
         case .graph: model.graphView(model.space)
         case .search: SearchView()
