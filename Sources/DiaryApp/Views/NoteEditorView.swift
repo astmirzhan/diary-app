@@ -5,11 +5,13 @@ import DiaryCore
 struct NoteEditorView: View {
     @EnvironmentObject var model: AppModel
     @State private var draft: Note
+    @State private var weightText: String
     @State private var saveTask: Task<Void, Never>?
     let showTrackers: Bool
 
     init(note: Note, showTrackers: Bool = false) {
         _draft = State(initialValue: note)
+        _weightText = State(initialValue: WeightInput.format(note.weight))
         self.showTrackers = showTrackers
     }
 
@@ -26,7 +28,8 @@ struct NoteEditorView: View {
                 onDismiss: { model.dismiss(mentionID: $0) }
             )
         }
-        .onChange(of: draft) { _ in scheduleSave() }
+        .onChange(of: weightText) { _, text in draft.weight = WeightInput.parse(text) }
+        .onChange(of: draft) { _, _ in scheduleSave() }
         .onDisappear { flush() }
     }
 
@@ -34,7 +37,7 @@ struct NoteEditorView: View {
         HStack(spacing: 20) {
             HStack {
                 Text("Weight")
-                TextField("kg", value: $draft.weight, format: .number.precision(.fractionLength(0...1)))
+                TextField("kg", text: $weightText)
                     .textFieldStyle(.roundedBorder).frame(width: 70)
                 Text("kg").foregroundStyle(.secondary)
             }
