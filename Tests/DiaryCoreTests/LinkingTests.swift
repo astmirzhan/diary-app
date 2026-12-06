@@ -229,4 +229,32 @@ final class LinkingTests: XCTestCase {
         XCTAssertEqual(files.filter { $0.hasPrefix("decisions.corrupt-") }.count, 2)
         XCTAssertNoThrow(try DecisionStore(url: url).save(Decisions()))
     }
+
+    func testSaveWithoutLoadNeverOverwritesCorruptDecisions() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dec3-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("decisions.json")
+        try "{ bad".write(to: url, atomically: true, encoding: .utf8)
+        var decisions = Decisions()
+        decisions.reject("x")
+        try DecisionStore(url: url).save(decisions)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        let aside = try XCTUnwrap(files.first { $0.hasPrefix("decisions.corrupt-") })
+        XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent(aside), encoding: .utf8), "{ bad")
+        XCTAssertEqual(DecisionStore(url: url).load(), decisions)
+    }
+
+    func testSaveWithoutLoadThrowsOnUnreadableDecisions() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dec4-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("decisions.json")
+        try "{}".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        XCTAssertThrowsError(try DecisionStore(url: url).save(Decisions()))
+    }
 }

@@ -35,41 +35,41 @@ public struct Decisions: Codable, Equatable, Sendable {
 /// Reads and writes `decisions.json`. Decisions are user data and are never silently reset.
 public final class DecisionStore {
     private let url: URL
-    private var loadFailed = false
 
     public init(url: URL) {
         self.url = url
     }
 
-    /// An absent file gives empty decisions. A file that cannot be decoded is moved to
-    /// `decisions.corrupt-<timestamp>.json` before starting empty. A file that cannot be read
-    /// makes the next `save` throw instead of overwriting it.
+    /// An absent file gives empty decisions. A file that cannot be decoded is moved aside first.
+    /// A file that cannot be read gives empty decisions, and `save` then refuses to overwrite it.
     public func load() -> Decisions {
-        loadFailed = false
-        guard FileManager.default.fileExists(atPath: url.path) else { return Decisions() }
-        guard let data = try? Data(contentsOf: url) else {
-            loadFailed = true
-            return Decisions()
-        }
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url)
+        else { return Decisions() }
         if let decisions = try? JSONDecoder().decode(Decisions.self, from: data) { return decisions }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let aside = url.deletingLastPathComponent()
-            .appendingPathComponent("decisions.corrupt-\(stamp)-\(UUID().uuidString.prefix(8)).json")
-        do {
-            try FileManager.default.moveItem(at: url, to: aside)
-        } catch {
-            loadFailed = true
-        }
+        try? moveAside()
         return Decisions()
     }
 
+    /// Never overwrites an existing file it cannot decode: it is moved aside first, and an
+    /// unreadable file makes this throw.
     public func save(_ decisions: Decisions) throws {
-        if loadFailed { throw NoteStorageError.unreadable(url) }
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url) else { throw NoteStorageError.unreadable(url) }
+            if (try? JSONDecoder().decode(Decisions.self, from: data)) == nil { try moveAside() }
+        }
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(decisions).write(to: url, options: .atomic)
+    }
+
+    private func moveAside() throws {
+        let stamp = Int(Date().timeIntervalSince1970)
+        let aside = url.deletingLastPathComponent()
+            .appendingPathComponent("decisions.corrupt-\(stamp)-\(UUID().uuidString.prefix(8)).json")
+        try FileManager.default.moveItem(at: url, to: aside)
     }
 }

@@ -361,4 +361,79 @@ final class StorageTests: XCTestCase {
         try? FileManager.default.removeItem(at: paths.indexDirectory(for: .personal))
         XCTAssertEqual(try LegacyMigration.migrate(legacyEntries: legacyDir, into: paths), 0)
     }
+
+    func testEditorSaveNeverLandsInFinderCopyKnowledge() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let original = try writeOutside(paths, .knowledge, "idea.md", "---\ntitle: x\n---\n\nBody")
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        let copy = paths.notesDirectory(for: .knowledge).appendingPathComponent("idea copy.md")
+        try FileManager.default.copyItem(at: original, to: copy)
+        let copyText = try String(contentsOf: copy, encoding: .utf8)
+        try setCreated(copy, Date(timeIntervalSince1970: 1_000_000_000))
+
+        note.body = "edit one"
+        try repo.save(note)
+        let listed = try repo.all(in: .knowledge)
+        XCTAssertEqual(Set(listed.map(\.id)).count, 2)
+        XCTAssertTrue(listed.contains { $0.id == note.id && $0.body == "edit one" })
+        note.body = "edit two"
+        try repo.save(note)
+        XCTAssertTrue(try String(contentsOf: original, encoding: .utf8).contains("edit two"))
+        let copyAfter = try String(contentsOf: copy, encoding: .utf8)
+        XCTAssertTrue(copyAfter.contains("Body") && !copyAfter.contains("edit"))
+        XCTAssertFalse(copyText.isEmpty)
+    }
+
+    func testEditorSaveNeverLandsInFinderCopyPersonal() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let repo = FileNoteRepository(paths: paths)
+        var today = try repo.day("2026-12-06")
+        today.body = "first"
+        try repo.save(today)
+        let original = paths.notesDirectory(for: .personal).appendingPathComponent("2026-12-06.md")
+        let copy = paths.notesDirectory(for: .personal).appendingPathComponent("2026-12-06 copy.md")
+        try FileManager.default.copyItem(at: original, to: copy)
+        let copyText = try String(contentsOf: copy, encoding: .utf8)
+        try setCreated(copy, Date(timeIntervalSince1970: 1_000_000_000))
+
+        var again = try repo.day("2026-12-06")
+        XCTAssertEqual(again.id, today.id)
+        _ = try repo.all(in: .personal)
+        again.body = "typed after copy"
+        try repo.save(again)
+        XCTAssertTrue(try String(contentsOf: original, encoding: .utf8).contains("typed after copy"))
+        let copyAfter = try String(contentsOf: copy, encoding: .utf8)
+        XCTAssertTrue(copyAfter.contains("first") && !copyAfter.contains("typed after copy"), copyText)
+        XCTAssertEqual(try FileNoteRepository(paths: paths).day("2026-12-06").id, today.id)
+    }
+
+    func testOriginalKeepsIDAcrossRestartWhenCopyIsNotFullyParsed() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let id = "11111111-1111-1111-1111-111111111111"
+        let text = "---\nid: \(id)\ncreated: 2026-12-06T10:00:00Z\n---\n\nBody"
+        let original = try writeOutside(paths, .knowledge, "idea.md", text)
+        _ = try writeOutside(paths, .knowledge, "idea copy.md", "---\n# draft\nstray\nid: \(id)\n---\n\nBody")
+        let first = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try first.all(in: .knowledge).first { $0.id.uuidString == id })
+        note.body = "edited in app"
+        try first.save(note)
+        try setCreated(original, Date())
+
+        let second = try FileNoteRepository(paths: paths).all(in: .knowledge)
+        XCTAssertEqual(Set(second.map(\.id)).count, 2)
+        XCTAssertEqual(second.first { $0.body == "edited in app" }?.id.uuidString, id)
+    }
+
+    func testUnparsableCreatedDoesNotJumpAfterSave() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let url = try writeOutside(paths, .knowledge, "old.md", "---\ncreated: 2026-01-15\n---\n\nBody")
+        try setCreated(url, Date(timeIntervalSince1970: 1_700_000_000))
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        let shown = note.created
+        note.body = "edited"
+        try repo.save(note)
+        XCTAssertEqual(try XCTUnwrap(try repo.all(in: .knowledge).first).created, shown)
+    }
 }
