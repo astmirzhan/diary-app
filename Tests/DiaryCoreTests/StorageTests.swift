@@ -1,0 +1,82 @@
+import XCTest
+@testable import DiaryCore
+
+final class StorageTests: XCTestCase {
+    private func tempRoot() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("diary-storage-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testEncodeDecodeRoundTrip() throws {
+        let note = Note(
+            space: .personal, kind: .day,
+            created: Date(timeIntervalSince1970: 1_800_000_000),
+            day: "2026-12-06", body: "Сегодня с Бекой доделали K7.\n\nВечером гулял.",
+            weight: 72.5, mood: 7
+        )
+        let decoded = try XCTUnwrap(
+            NoteMarkdown.decode(NoteMarkdown.encode(note), space: .personal, kind: .day)
+        )
+        XCTAssertEqual(decoded, note)
+    }
+
+    func testDecodeKeepsUnknownKeys() throws {
+        let text = """
+        ---
+        id: 11111111-1111-1111-1111-111111111111
+        created: 2026-12-06T10:00:00Z
+        day: 2026-12-06
+        tags: x
+        ---
+
+        Hello
+        """
+        let note = try XCTUnwrap(NoteMarkdown.decode(text, space: .personal, kind: .day))
+        XCTAssertEqual(note.extraFrontMatter["tags"], "x")
+        XCTAssertNil(note.weight)
+        XCTAssertNil(note.mood)
+        XCTAssertEqual(note.body, "Hello")
+        XCTAssertTrue(NoteMarkdown.encode(note).contains("tags: x"))
+    }
+
+    func testDayReturnsSameNoteForSameDate() throws {
+        let repo = FileNoteRepository(paths: SpacePaths(root: tempRoot()))
+        var note = try repo.day("2026-12-06")
+        note.body = "text"
+        try repo.save(note)
+        let again = try repo.day("2026-12-06")
+        XCTAssertEqual(again.id, note.id)
+        XCTAssertEqual(try repo.all(in: .personal).count, 1)
+    }
+
+    func testSpacesAreSeparate() throws {
+        let repo = FileNoteRepository(paths: SpacePaths(root: tempRoot()))
+        try repo.save(Note(space: .knowledge, kind: .note, body: "idea"))
+        XCTAssertTrue(try repo.all(in: .personal).isEmpty)
+        XCTAssertEqual(try repo.all(in: .knowledge).count, 1)
+    }
+
+    func testLegacyMigrationMovesEntriesIntoPersonalDays() throws {
+        let root = tempRoot()
+        let legacy = EntryStore(directory: root.appendingPathComponent("entries"))
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        try legacy.save(DiaryEntry(createdAt: base.addingTimeInterval(60), body: "second"))
+        try legacy.save(DiaryEntry(createdAt: base, body: "first"))
+        let paths = SpacePaths(root: root.appendingPathComponent("new"))
+        let count = try LegacyMigration.migrate(
+            legacyEntries: root.appendingPathComponent("entries"), into: paths
+        )
+        XCTAssertEqual(count, 2)
+        let days = try FileNoteRepository(paths: paths).all(in: .personal)
+        XCTAssertEqual(days.count, 1)
+        let body = days[0].body
+        XCTAssertTrue(body.contains("first") && body.contains("second"))
+        XCTAssertLessThan(
+            body.range(of: "first")!.lowerBound, body.range(of: "second")!.lowerBound
+        )
+        XCTAssertEqual(try legacy.load().count, 2, "legacy folder is kept")
+    }
+}
