@@ -33,8 +33,10 @@ public enum LegacyMigration {
             grouped[formatter.string(from: entry.createdAt), default: []].append(entry)
         }
 
-        let markerURL = paths.indexDirectory(for: .personal).appendingPathComponent("migrated-legacy.json")
-        var done = try loadMarker(markerURL)
+        // Outside `.index`, which is derived data and may be wiped for a rebuild.
+        let markerURL = paths.directory(for: .personal).appendingPathComponent("migrated-legacy.json")
+        let oldMarkerURL = paths.indexDirectory(for: .personal).appendingPathComponent("migrated-legacy.json")
+        var done = try loadMarker(markerURL).union(loadMarker(oldMarkerURL))
         var migrated = 0
         var skipped: [String] = []
         for day in grouped.keys.sorted() {
@@ -52,12 +54,13 @@ public enum LegacyMigration {
                 if !added.isEmpty { try repository.save(note) }
                 done.formUnion(added)
                 migrated += added.count
+                // Saved after every day so an interrupted run never repeats a finished day.
+                if !added.isEmpty { try saveMarker(done, to: markerURL) }
             } catch {
                 // Never overwrite a day file we could not read.
                 skipped.append(day)
             }
         }
-        try saveMarker(done, to: markerURL)
         return MigrationReport(migrated: migrated, skippedDays: skipped)
     }
 

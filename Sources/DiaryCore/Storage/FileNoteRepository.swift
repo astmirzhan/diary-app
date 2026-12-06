@@ -18,6 +18,8 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     private let lock = NSLock()
     /// Where each loaded note lives, so outside files keep their names.
     private var knownURLs: [NoteKey: URL] = [:]
+    private var scannedDays: Set<String> = []
+    private var renamedDays: [String: URL] = [:]
 
     private struct NoteKey: Hashable {
         var space: Space
@@ -29,30 +31,73 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     }
 
     public func all(in space: Space) throws -> [Note] {
+        try loadAll(in: space, writeBack: true)
+    }
+
+    private func loadAll(in space: Space, writeBack: Bool) throws -> [Note] {
         let directory = paths.notesDirectory(for: space)
         guard fileManager.fileExists(atPath: directory.path) else { return [] }
         let urls = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "md" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        var claimed = Set<UUID>()
-        var notes: [Note] = []
-        for url in urls {
-            // A Finder copy keeps the same id; the later file gets its own stable id.
-            guard let note = load(url, space: space, claimedIDs: claimed) else { continue }
-            claimed.insert(note.id)
-            notes.append(note)
+        var loaded = urls.compactMap { read($0, space: space) }
+
+        // The owner of a duplicated id is the file with the earliest creation date (tie: shorter
+        // path). Every other file, such as a Finder copy, gets an id derived from its own path.
+        let groups = Dictionary(grouping: loaded.indices, by: { loaded[$0].note.id })
+        var taken = Set(groups.keys)
+        for id in groups.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let indices = groups[id], indices.count > 1 else { continue }
+            let ranked = indices.sorted {
+                let l = loaded[$0], r = loaded[$1]
+                if l.fileCreated != r.fileCreated { return l.fileCreated < r.fileCreated }
+                if l.url.path.count != r.url.path.count { return l.url.path.count < r.url.path.count }
+                return l.url.path < r.url.path
+            }
+            for index in ranked.dropFirst() {
+                var salt = 0
+                var newID = stableID(for: loaded[index].url, space: space, salt: salt)
+                while taken.contains(newID) {
+                    salt += 1
+                    newID = stableID(for: loaded[index].url, space: space, salt: salt)
+                }
+                taken.insert(newID)
+                loaded[index].note = loaded[index].note.withID(newID)
+                loaded[index].idReplaced = true
+            }
         }
-        return notes.sorted { $0.created > $1.created }
+        for item in loaded { finish(item, writeBack: writeBack) }
+        return loaded.map(\.note).sorted { $0.created > $1.created }
     }
 
     public func day(_ date: String) throws -> Note {
         let url = fileURL(space: .personal, kind: .day, day: date, id: UUID())
         if try exists(url) {
-            guard let note = load(url, space: .personal) else { throw NoteStorageError.unreadable(url) }
-            return note
+            guard let item = read(url, space: .personal) else { throw NoteStorageError.unreadable(url) }
+            finish(item, writeBack: true)
+            return item.note
         }
-        // A day file renamed outside the app is still found by its `day:` key.
-        if let renamed = try all(in: .personal).first(where: { $0.day == date }) { return renamed }
+        // A day file renamed outside the app is still found by its `day:` key. The folder is
+        // scanned at most once per date, without writing.
+        lock.lock()
+        let renamedURL = renamedDays[date]
+        let alreadyScanned = scannedDays.contains(date)
+        lock.unlock()
+        if let renamedURL, let item = read(renamedURL, space: .personal) {
+            finish(item, writeBack: false)
+            return item.note
+        }
+        if !alreadyScanned {
+            let found = try loadAll(in: .personal, writeBack: false).first { $0.day == date }
+            lock.lock()
+            if let found, let foundURL = knownURLs[NoteKey(space: .personal, id: found.id)] {
+                renamedDays[date] = foundURL
+            } else {
+                scannedDays.insert(date)
+            }
+            lock.unlock()
+            if let found { return found }
+        }
         return Note(space: .personal, kind: .day, day: date)
     }
 
@@ -114,30 +159,33 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Loads one file. The file is rewritten only when its front matter was fully understood
-    /// and it lacked an id or a day; otherwise the id is derived from the path and nothing is written.
-    private func load(_ url: URL, space: Space, claimedIDs: Set<UUID> = []) -> Note? {
+    /// A decoded file, before duplicate ids are resolved and before anything is written.
+    private struct Loaded {
+        var url: URL
+        var note: Note
+        var fileCreated: Date
+        var idStored: Bool
+        var hadFrontMatter: Bool
+        var fullyParsed: Bool
+        var dayDerived: Bool
+        var idReplaced = false
+    }
+
+    /// Reads and decodes one file without writing. A file without a usable id gets an id derived
+    /// from its path and space.
+    private func read(_ url: URL, space: Space) -> Loaded? {
         guard let data = try? Data(contentsOf: url),
               let text = String(data: data, encoding: .utf8)
         else { return nil }
-        let created = (try? fileManager.attributesOfItem(atPath: url.path)[.creationDate] as? Date)
+        let fileCreated = (try? fileManager.attributesOfItem(atPath: url.path)[.creationDate] as? Date)
             ?? Date()
         let stem = url.deletingPathExtension().lastPathComponent
         let looksLikeDay = stem.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
         let decoded = NoteMarkdown.decodeDetailed(
             text, space: space, kind: space == .personal ? .day : .note,
-            fallbackID: stableID(for: url), fallbackCreated: created
+            fallbackID: stableID(for: url, space: space, salt: 0), fallbackCreated: fileCreated
         )
         var note = decoded.note
-        var idReplaced = false
-        if claimedIDs.contains(note.id) {
-            note = Note(
-                id: stableID(for: url), space: note.space, kind: note.kind, created: note.created,
-                day: note.day, body: note.body, weight: note.weight, mood: note.mood,
-                extraFrontMatter: note.extraFrontMatter
-            )
-            idReplaced = true
-        }
         var dayDerived = false
         if space == .personal {
             if note.day == nil, looksLikeDay {
@@ -146,19 +194,30 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
             }
             note.kind = note.day != nil ? .day : .note
         }
-        remember(note, url)
-        if decoded.hadFrontMatter, decoded.fullyParsed, !decoded.idStored || idReplaced || dayDerived {
-            try? save(note)
-        }
-        return note
+        return Loaded(
+            url: url, note: note, fileCreated: fileCreated, idStored: decoded.idStored,
+            hadFrontMatter: decoded.hadFrontMatter, fullyParsed: decoded.fullyParsed,
+            dayDerived: dayDerived
+        )
     }
 
-    /// Deterministic UUID (v5-style, SHA-256) of the path relative to the storage root.
-    private func stableID(for url: URL) -> UUID {
+    /// Remembers the file and, only when its front matter was fully understood and an id or day
+    /// had to be added, writes it back once.
+    private func finish(_ item: Loaded, writeBack: Bool) {
+        remember(item.note, item.url)
+        guard writeBack, item.hadFrontMatter, item.fullyParsed,
+              !item.idStored || item.idReplaced || item.dayDerived
+        else { return }
+        try? save(item.note)
+    }
+
+    /// Deterministic UUID (v5-style, SHA-256) of the space and the path relative to the storage root.
+    private func stableID(for url: URL, space: Space, salt: Int) -> UUID {
         let rootPath = paths.root.standardizedFileURL.path
         var path = url.standardizedFileURL.path
         if path.hasPrefix(rootPath) { path = String(path.dropFirst(rootPath.count)) }
-        var bytes = Array(SHA256.hash(data: Data(("diary-app:" + path).utf8)).prefix(16))
+        let name = "diary-app:\(space.rawValue):\(path)" + (salt == 0 ? "" : ":\(salt)")
+        var bytes = Array(SHA256.hash(data: Data(name.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 0x0f) | 0x50
         bytes[8] = (bytes[8] & 0x3f) | 0x80
         return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
@@ -168,5 +227,14 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     private func fileURL(space: Space, kind: NoteKind, day: String?, id: UUID) -> URL {
         let name = (kind == .day ? day : nil) ?? id.uuidString
         return paths.notesDirectory(for: space).appendingPathComponent("\(name).md")
+    }
+}
+
+private extension Note {
+    func withID(_ id: UUID) -> Note {
+        Note(
+            id: id, space: space, kind: kind, created: created, day: day, body: body,
+            weight: weight, mood: mood, extraFrontMatter: extraFrontMatter
+        )
     }
 }

@@ -283,4 +283,82 @@ final class StorageTests: XCTestCase {
         let after = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .personal).first)
         XCTAssertEqual(after.body, "Устал. Лег спать.\n\nУстал.")
     }
+
+    func testUserIDAndRawCreatedSurviveLoadAndSave() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\nid: 202312061200\ncreated: 2026-01-15\ntitle: x\n---\n\nBody"
+        let url = try writeOutside(paths, .knowledge, "zk.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        var onDisk = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(onDisk.contains("id: 202312061200\n"))
+        XCTAssertTrue(onDisk.contains("created: 2026-01-15\n"))
+        XCTAssertTrue(onDisk.contains("diary-id: \(note.id.uuidString)"))
+        note.body = "edited"
+        try repo.save(note)
+        onDisk = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(onDisk.contains("id: 202312061200\n") && onDisk.contains("created: 2026-01-15\n"))
+        XCTAssertFalse(onDisk.contains("created: 2026-12"))
+        let again = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .knowledge).first)
+        XCTAssertEqual(again.id, note.id)
+    }
+
+    private func setCreated(_ url: URL, _ date: Date) throws {
+        try FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: url.path)
+    }
+
+    func testOriginalKeepsIDWhenFinderCopyExists() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let original = try writeOutside(paths, .knowledge, "idea.md", "---\ntitle: x\n---\n\nBody")
+        try setCreated(original, Date(timeIntervalSince1970: 1_700_000_000))
+        // First load gives the original a path-derived id and writes it back.
+        let firstID = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .knowledge).first).id
+        let copy = paths.notesDirectory(for: .knowledge).appendingPathComponent("idea copy.md")
+        try FileManager.default.copyItem(at: original, to: copy)
+        try setCreated(copy, Date(timeIntervalSince1970: 1_800_000_000))
+
+        let notes = try FileNoteRepository(paths: paths).all(in: .knowledge)
+        XCTAssertEqual(Set(notes.map(\.id)).count, 2)
+        XCTAssertTrue(notes.contains { $0.id == firstID })
+        let originalText = try String(contentsOf: original, encoding: .utf8)
+        XCTAssertTrue(originalText.contains(firstID.uuidString))
+        let again = try FileNoteRepository(paths: paths).all(in: .knowledge)
+        XCTAssertEqual(Set(again.map(\.id)), Set(notes.map(\.id)))
+    }
+
+    func testDayScanForRenamedFileNeverWritesAndRunsOncePerDate() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\nday: 2026-12-06\n---\n\nRenamed"
+        let renamed = try writeOutside(paths, .personal, "06.12.2026.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        let found = try repo.day("2026-12-06")
+        XCTAssertEqual(found.body, "Renamed")
+        XCTAssertEqual(try repo.day("2026-12-06").id, found.id)
+        XCTAssertEqual(try String(contentsOf: renamed, encoding: .utf8), text, "scan must not write")
+
+        let missing = try repo.day("2026-12-07")
+        XCTAssertTrue(missing.body.isEmpty)
+        _ = try writeOutside(paths, .personal, "other.md", "---\nday: 2026-12-07\n---\n\nLater")
+        XCTAssertTrue(try repo.day("2026-12-07").body.isEmpty, "second call does not rescan")
+    }
+
+    func testMigrationMarkerLivesOutsideIndexAndIsWrittenPerDay() throws {
+        let root = tempRoot()
+        let legacyDir = root.appendingPathComponent("entries")
+        let legacy = EntryStore(directory: legacyDir)
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        try legacy.save(DiaryEntry(createdAt: base, body: "a"))
+        try legacy.save(DiaryEntry(createdAt: base.addingTimeInterval(86_400 * 3), body: "b"))
+        let paths = SpacePaths(root: root.appendingPathComponent("new"))
+        XCTAssertEqual(try LegacyMigration.migrate(legacyEntries: legacyDir, into: paths), 2)
+        let marker = paths.directory(for: .personal).appendingPathComponent("migrated-legacy.json")
+        let ids = try JSONDecoder().decode([UUID].self, from: Data(contentsOf: marker))
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: paths.indexDirectory(for: .personal).appendingPathComponent("migrated-legacy.json").path
+        ))
+        // Wiping .index does not re-migrate.
+        try? FileManager.default.removeItem(at: paths.indexDirectory(for: .personal))
+        XCTAssertEqual(try LegacyMigration.migrate(legacyEntries: legacyDir, into: paths), 0)
+    }
 }

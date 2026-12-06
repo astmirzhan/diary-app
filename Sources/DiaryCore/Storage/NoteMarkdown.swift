@@ -2,7 +2,7 @@ import Foundation
 
 /// Markdown with front matter. Unknown keys survive a decode/encode round trip as raw YAML text.
 public enum NoteMarkdown {
-    private static let knownKeys: Set<String> = ["id", "created", "day", "weight", "mood"]
+    private static let knownKeys: Set<String> = ["id", "diary-id", "created", "day", "weight", "mood"]
 
     /// Result of decoding with the details the repository needs.
     struct Decoded {
@@ -14,20 +14,26 @@ public enum NoteMarkdown {
         var fullyParsed: Bool
     }
 
+    /// The app id is written as `id:`. If the user's own non-UUID `id:` is kept in
+    /// `extraFrontMatter["id"]`, it is emitted verbatim and the app id goes to `diary-id:`.
+    /// An unparsable `created` is kept the same way and written back unchanged.
     public static func encode(_ note: Note) -> String {
-        var lines = ["---", "id: \(note.id.uuidString)", "created: \(formatter().string(from: note.created))"]
+        let extras = note.extraFrontMatter
+        var lines = ["---"]
+        lines.append(extras["id"] == nil ? "id: \(note.id.uuidString)" : "diary-id: \(note.id.uuidString)")
+        if extras["created"] == nil { lines.append("created: \(formatter().string(from: note.created))") }
         if let day = note.day { lines.append("day: \(day)") }
         if let weight = note.weight { lines.append("weight: \(weight)") }
         if let mood = note.mood { lines.append("mood: \(mood)") }
-        for key in note.extraFrontMatter.keys.sorted() {
+        for key in extras.keys.sorted() {
             switch key {
-            case "id", "created": continue
+            case "diary-id": continue
             case "day" where note.day != nil: continue
             case "weight" where note.weight != nil: continue
             case "mood" where note.mood != nil: continue
             default: break
             }
-            let raw = note.extraFrontMatter[key] ?? ""
+            let raw = extras[key] ?? ""
             if raw.isEmpty {
                 lines.append("\(key):")
             } else if raw.hasPrefix("\n") {
@@ -97,9 +103,11 @@ public enum NoteMarkdown {
 
         var fields: [String: String] = [:]
         var extras: [String: String] = [:]
+        var rawByKey: [String: String] = [:]
         for var entry in entries {
             while entry.continuation.last?.isEmpty == true { entry.continuation.removeLast() }
             let raw = ([entry.inline] + entry.continuation).joined(separator: "\n")
+            rawByKey[entry.key] = raw
             if knownKeys.contains(entry.key), entry.continuation.isEmpty {
                 fields[entry.key] = unquote(entry.inline)
             } else {
@@ -107,7 +115,12 @@ public enum NoteMarkdown {
             }
         }
 
-        let storedID = fields["id"].flatMap { UUID(uuidString: $0) }
+        // `diary-id` wins; the user's own `id` is then kept verbatim. Otherwise a UUID `id` is
+        // the app id, and anything else stays as the user's text.
+        let diaryID = fields["diary-id"].flatMap { UUID(uuidString: $0) }
+        let plainID = fields["id"].flatMap { UUID(uuidString: $0) }
+        let storedID = diaryID ?? plainID
+        if let raw = rawByKey["id"], diaryID != nil || plainID == nil { extras["id"] = raw }
         let created = fields["created"].flatMap { formatter().date(from: $0) }
         let weight = fields["weight"].flatMap { Double($0) }
         let mood = fields["mood"].flatMap { Int($0) }
