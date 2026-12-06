@@ -54,7 +54,7 @@ public final class DecisionStore {
         if let decisions = try? JSONDecoder().decode(Decisions.self, from: data) { return decisions }
         let stamp = Int(Date().timeIntervalSince1970)
         let aside = url.deletingLastPathComponent()
-            .appendingPathComponent("decisions.corrupt-\(stamp).json")
+            .appendingPathComponent("decisions.corrupt-\(stamp)-\(UUID().uuidString.prefix(8)).json")
         do {
             try FileManager.default.moveItem(at: url, to: aside)
         } catch {

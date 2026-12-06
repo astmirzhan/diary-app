@@ -215,4 +215,18 @@ final class LinkingTests: XCTestCase {
         XCTAssertNotNil(ExtractionIndex(directory: dir, extractorVersion: "a").cached(for: note))
         XCTAssertNil(ExtractionIndex(directory: dir, extractorVersion: "b").cached(for: note))
     }
+
+    func testTwoCorruptLoadsInOneSecondDoNotCollide() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dec2-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("decisions.json")
+        for _ in 0..<2 {
+            try "{ bad".write(to: url, atomically: true, encoding: .utf8)
+            _ = DecisionStore(url: url).load()
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertEqual(files.filter { $0.hasPrefix("decisions.corrupt-") }.count, 2)
+        XCTAssertNoThrow(try DecisionStore(url: url).save(Decisions()))
+    }
 }
