@@ -12,6 +12,15 @@ public struct Decisions: Codable, Equatable, Sendable {
         self.rejected = rejected
     }
 
+    private enum CodingKeys: String, CodingKey { case aliases, rejected }
+
+    /// Missing keys decode as empty so a partial file does not lose the rest.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        aliases = try container.decodeIfPresent([String: UUID].self, forKey: .aliases) ?? [:]
+        rejected = try container.decodeIfPresent(Set<String>.self, forKey: .rejected) ?? []
+    }
+
     public mutating func resolve(_ name: String, to entityID: UUID) {
         let key = name.lowercased()
         aliases[key] = entityID
@@ -23,23 +32,39 @@ public struct Decisions: Codable, Equatable, Sendable {
     }
 }
 
-/// Reads and writes `decisions.json`.
+/// Reads and writes `decisions.json`. Decisions are user data and are never silently reset.
 public final class DecisionStore {
     private let url: URL
+    private var loadFailed = false
 
     public init(url: URL) {
         self.url = url
     }
 
-    /// A missing or unreadable file gives empty decisions.
+    /// An absent file gives empty decisions. A file that cannot be decoded is moved to
+    /// `decisions.corrupt-<timestamp>.json` before starting empty. A file that cannot be read
+    /// makes the next `save` throw instead of overwriting it.
     public func load() -> Decisions {
-        guard let data = try? Data(contentsOf: url),
-              let decisions = try? JSONDecoder().decode(Decisions.self, from: data)
-        else { return Decisions() }
-        return decisions
+        loadFailed = false
+        guard FileManager.default.fileExists(atPath: url.path) else { return Decisions() }
+        guard let data = try? Data(contentsOf: url) else {
+            loadFailed = true
+            return Decisions()
+        }
+        if let decisions = try? JSONDecoder().decode(Decisions.self, from: data) { return decisions }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let aside = url.deletingLastPathComponent()
+            .appendingPathComponent("decisions.corrupt-\(stamp).json")
+        do {
+            try FileManager.default.moveItem(at: url, to: aside)
+        } catch {
+            loadFailed = true
+        }
+        return Decisions()
     }
 
     public func save(_ decisions: Decisions) throws {
+        if loadFailed { throw NoteStorageError.unreadable(url) }
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )

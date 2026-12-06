@@ -161,4 +161,58 @@ final class LinkingTests: XCTestCase {
         )
         XCTAssertFalse(graph.mentions.contains { $0.noteID == second.id })
     }
+
+    func testCorruptDecisionsAreMovedAsideNotWiped() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dec-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("decisions.json")
+        try "{ not json".write(to: url, atomically: true, encoding: .utf8)
+        let store = DecisionStore(url: url)
+        XCTAssertEqual(store.load(), Decisions())
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(files.contains { $0.hasPrefix("decisions.corrupt-") })
+    }
+
+    func testPartialDecisionsFileKeepsWhatItHas() throws {
+        let id = UUID()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("p-\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try "{\"aliases\":{\"бека\":\"\(id.uuidString)\"}}".write(to: url, atomically: true, encoding: .utf8)
+        XCTAssertEqual(DecisionStore(url: url).load().aliases["бека"], id)
+    }
+
+    func testAliasTargetSurvivesWhenItsLastNoteIsRemoved() {
+        var graph = DiaryGraph()
+        var decisions = Decisions()
+        Linker.apply([extracted("Бекзат")], to: note, graph: &graph, decisions: decisions)
+        let id = graph.entities[0].id
+        decisions.resolve("Бека", to: id)
+        Linker.removeNote(note.id, graph: &graph, decisions: decisions)
+        XCTAssertEqual(graph.entities.map(\.id), [id])
+        // The next "Бека" still lands on the same entity.
+        let other = Note(space: .personal, kind: .day, day: "2026-12-07", body: "x")
+        Linker.apply([extracted("Бека")], to: other, graph: &graph, decisions: decisions)
+        XCTAssertEqual(graph.mentions.map(\.entityID), [id])
+        XCTAssertEqual(graph.entities.count, 1)
+    }
+
+    func testReapplyDropsStaleRelations() {
+        var graph = DiaryGraph()
+        Linker.apply([extracted("Бека"), extracted("K7", kind: .project)],
+                     to: note, graph: &graph, decisions: Decisions())
+        graph.relations.append(DiaryRelation(
+            sourceEntityID: graph.entities[0].id, targetEntityID: graph.entities[1].id, entryID: note.id
+        ))
+        Linker.apply([extracted("Бека")], to: note, graph: &graph, decisions: Decisions())
+        XCTAssertTrue(graph.relations.isEmpty)
+    }
+
+    func testIndexInvalidatesOnExtractorVersionChange() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("idx-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        try ExtractionIndex(directory: dir, extractorVersion: "a").store([extracted("Бека")], for: note)
+        XCTAssertNotNil(ExtractionIndex(directory: dir, extractorVersion: "a").cached(for: note))
+        XCTAssertNil(ExtractionIndex(directory: dir, extractorVersion: "b").cached(for: note))
+    }
 }

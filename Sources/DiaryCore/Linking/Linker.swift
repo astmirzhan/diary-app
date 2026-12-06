@@ -11,6 +11,7 @@ public enum Linker {
         // 1. Forget everything this note said before.
         graph.mentions.removeAll { $0.noteID == note.id }
         graph.unresolvedMentions.removeAll { $0.entryID == note.id }
+        graph.relations.removeAll { $0.entryID == note.id }
 
         for item in extracted {
             let name = item.name.lowercased()
@@ -53,7 +54,7 @@ public enum Linker {
             }
         }
 
-        removeOrphans(&graph)
+        removeOrphans(&graph, keeping: decisions)
     }
 
     /// Removes the link and remembers the name so it is not linked again.
@@ -70,14 +71,17 @@ public enum Linker {
             for (key, id) in decisions.aliases where id == entityID { decisions.rejected.insert(key) }
         }
         graph.mentions.removeAll { $0.entityID == entityID && $0.noteID == noteID }
-        removeOrphans(&graph)
+        removeOrphans(&graph, keeping: decisions)
     }
 
-    public static func removeNote(_ noteID: UUID, graph: inout DiaryGraph) {
+    /// Pass `decisions` so entities that a decision points at are kept.
+    public static func removeNote(
+        _ noteID: UUID, graph: inout DiaryGraph, decisions: Decisions = Decisions()
+    ) {
         graph.mentions.removeAll { $0.noteID == noteID }
         graph.unresolvedMentions.removeAll { $0.entryID == noteID }
         graph.relations.removeAll { $0.entryID == noteID }
-        removeOrphans(&graph)
+        removeOrphans(&graph, keeping: decisions)
     }
 
     private static func link(
@@ -97,12 +101,16 @@ public enum Linker {
         }
     }
 
-    /// Drops entities with no mentions, unless a pending suggestion still points at them.
-    private static func removeOrphans(_ graph: inout DiaryGraph) {
+    /// Drops entities with no mentions, unless a pending suggestion or a user decision
+    /// still points at them (decisions are never rebuilt, so their targets must not vanish).
+    private static func removeOrphans(_ graph: inout DiaryGraph, keeping decisions: Decisions) {
         let mentioned = Set(graph.mentions.map(\.entityID))
         let candidates = Set(graph.unresolvedMentions.flatMap(\.candidateEntityIDs))
+        let pinned = Set(decisions.aliases.values)
         let removed = Set(
-            graph.entities.map(\.id).filter { !mentioned.contains($0) && !candidates.contains($0) }
+            graph.entities.map(\.id).filter {
+                !mentioned.contains($0) && !candidates.contains($0) && !pinned.contains($0)
+            }
         )
         guard !removed.isEmpty else { return }
         graph.entities.removeAll { removed.contains($0.id) }
