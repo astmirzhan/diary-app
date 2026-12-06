@@ -436,4 +436,14 @@ final class StorageTests: XCTestCase {
         try repo.save(note)
         XCTAssertEqual(try XCTUnwrap(try repo.all(in: .knowledge).first).created, shown)
     }
+
+    func testDayNeverWritesOtherFiles() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let other = "---\ntitle: no id here\n---\n\nOther day"
+        let otherURL = try writeOutside(paths, .personal, "2026-12-05.md", other)
+        _ = try writeOutside(paths, .personal, "2026-12-06.md", "---\ntitle: today\n---\n\nToday")
+        let today = try FileNoteRepository(paths: paths).day("2026-12-06")
+        XCTAssertEqual(today.body, "Today")
+        XCTAssertEqual(try String(contentsOf: otherURL, encoding: .utf8), other)
+    }
 }

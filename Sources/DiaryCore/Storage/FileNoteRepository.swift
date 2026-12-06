@@ -96,8 +96,10 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
                 finish(&copy, writeBack: true)
                 return copy.note
             }
-            guard let resolved = try resolveAll(in: .personal, writeBack: true).first(where: { $0.url == url })
+            // Other files are resolved in memory only; only the requested day file may be written.
+            guard let resolved = try resolveAll(in: .personal, writeBack: false).first(where: { $0.url == url })
             else { throw NoteStorageError.unreadable(url) }
+            writeBackIfNeeded(resolved)
             return resolved.note
         }
         // A day file renamed outside the app is still found by its `day:` key. The folder is
@@ -231,7 +233,11 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         }
         remember(item.note, item.url)
         lock.withLock { knownIDs[item.url] = item.note.id }
-        guard writeBack, item.hadFrontMatter, item.fullyParsed,
+        if writeBack { writeBackIfNeeded(item) }
+    }
+
+    private func writeBackIfNeeded(_ item: Loaded) {
+        guard item.hadFrontMatter, item.fullyParsed,
               !item.idStored || item.idReplaced || item.dayDerived
         else { return }
         try? save(item.note)
