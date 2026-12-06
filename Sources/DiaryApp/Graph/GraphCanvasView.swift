@@ -7,7 +7,7 @@ struct GraphCanvasView: View {
     let snapshot: GraphSnapshot
     let onOpen: (GraphNode) -> Void
 
-    @State private var layout: ForceLayout
+    @StateObject private var model: Model
     @State private var tick = 0
     @State private var scale: CGFloat = 1
     @State private var pan: CGSize = .zero
@@ -17,16 +17,29 @@ struct GraphCanvasView: View {
     @State private var pinchBase: CGFloat?
     @State private var scrollMonitor: Any?
 
-    private var nodesByID: [UUID: GraphNode] { lookup.nodes }
-    private var neighbours: [UUID: Set<UUID>] { lookup.neighbours }
-    @State private var lookup: Lookup
+    private var layout: ForceLayout { model.layout }
+    private var nodesByID: [UUID: GraphNode] { model.lookup.nodes }
+    private var neighbours: [UUID: Set<UUID>] { model.lookup.neighbours }
+
+    /// Built once, lazily, by `StateObject`; never republishes (the canvas redraws on `tick`).
+    private final class Model: ObservableObject {
+        let layout: ForceLayout
+        var lookup: Lookup
+        /// Resolved label text per node, filled on first draw and dropped with the snapshot.
+        var labels: [UUID: GraphicsContext.ResolvedText] = [:]
+
+        init(snapshot: GraphSnapshot) {
+            layout = ForceLayout(snapshot: snapshot, seed: 1)
+            lookup = Lookup(snapshot)
+        }
+    }
 
     private struct Lookup {
         var nodes: [UUID: GraphNode]
         var neighbours: [UUID: Set<UUID>]
 
         init(_ snapshot: GraphSnapshot) {
-            nodes = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { ($0.id, $0) })
+            nodes = Dictionary(snapshot.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             neighbours = [:]
             for edge in snapshot.edges {
                 neighbours[edge.from, default: []].insert(edge.to)
@@ -46,8 +59,7 @@ struct GraphCanvasView: View {
     init(snapshot: GraphSnapshot, onOpen: @escaping (GraphNode) -> Void) {
         self.snapshot = snapshot
         self.onOpen = onOpen
-        _layout = State(initialValue: ForceLayout(snapshot: snapshot, seed: 1))
-        _lookup = State(initialValue: Lookup(snapshot))
+        _model = StateObject(wrappedValue: Model(snapshot: snapshot))
     }
 
     var body: some View {
@@ -72,11 +84,16 @@ struct GraphCanvasView: View {
             }
             .onAppear { installScrollMonitor(size: size) }
             .onChange(of: size) { _, newSize in installScrollMonitor(size: newSize) }
-            .onDisappear { removeScrollMonitor() }
+            .onDisappear {
+                removeScrollMonitor()
+                if case .node(let id) = dragState { layout.pin(id, at: nil) }
+                dragState = nil
+            }
             .onChange(of: snapshot) { _, new in
-                lookup = Lookup(new)
+                model.lookup = Lookup(new)
+                model.labels.removeAll()
                 layout.update(snapshot: new)
-                if let id = hoveredID, lookup.nodes[id] == nil { hoveredID = nil }
+                if let id = hoveredID, model.lookup.nodes[id] == nil { hoveredID = nil }
                 tick &+= 1
             }
             .task { await runLayout() }
@@ -172,9 +189,14 @@ struct GraphCanvasView: View {
                 with: .color(emphasis ? .primary : .secondary.opacity(on ? 0.9 : 0.2))
             )
             if showLabels {
-                let text = Text(node.label)
-                    .font(.system(size: 10))
-                    .foregroundColor(.secondary.opacity(on ? 1 : 0.25))
+                var text: GraphicsContext.ResolvedText
+                if let cached = model.labels[node.id] {
+                    text = cached
+                } else {
+                    text = context.resolve(Text(node.label).font(.system(size: 10)))
+                    model.labels[node.id] = text
+                }
+                text.shading = .color(.secondary.opacity(on ? 1 : 0.25))
                 context.draw(text, at: CGPoint(x: s.x, y: s.y + r + 7), anchor: .center)
             }
         }

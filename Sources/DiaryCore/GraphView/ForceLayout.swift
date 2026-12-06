@@ -36,8 +36,10 @@ public final class ForceLayout {
     private static let linkStiffness = 0.06
     private static let gravity = 0.012
     private static let velocityDecay = 0.6
-    private static let theta2 = 0.81 // theta = 0.9, squared
-    private static let maxDepth = 28
+    private static let theta2 = 0.5625 // theta = 0.75, squared
+    fileprivate static let minDistance2 = 1.0
+    private static let maxSpeed = 60.0
+    fileprivate static let maxDepth = 28
 
     private var ids: [UUID]
     private var edgeA: [Int]
@@ -90,6 +92,7 @@ public final class ForceLayout {
     public func pin(_ id: UUID, at point: CGPoint?) {
         guard let i = indexByID[id] else { return }
         if let point {
+            guard point.x.isFinite, point.y.isFinite else { return }
             pinned[i] = true
             x[i] = Double(point.x); y[i] = Double(point.y)
             vx[i] = 0; vy[i] = 0
@@ -159,6 +162,28 @@ public final class ForceLayout {
         publish()
     }
 
+    /// Repulsion on every node (before strength and alpha) from the Barnes-Hut tree. For tests.
+    func barnesHutRepulsion() -> [CGPoint] {
+        tree.build(x: x, y: y)
+        return (0..<ids.count).map {
+            let f = tree.force(on: $0, x: x[$0], y: y[$0], theta2: Self.theta2)
+            return CGPoint(x: f.0, y: f.1)
+        }
+    }
+
+    /// The same repulsion as an exact O(n^2) sum. For tests.
+    func bruteForceRepulsion() -> [CGPoint] {
+        (0..<ids.count).map { i in
+            var fx = 0.0, fy = 0.0
+            for j in 0..<ids.count where j != i {
+                let dx = x[i] - x[j], dy = y[i] - y[j]
+                let d2 = max(dx * dx + dy * dy, Self.minDistance2)
+                fx += dx / d2; fy += dy / d2
+            }
+            return CGPoint(x: fx, y: fy)
+        }
+    }
+
     private func publish() {
         var result = [UUID: CGPoint](minimumCapacity: ids.count)
         for i in 0..<ids.count { result[ids[i]] = CGPoint(x: x[i], y: y[i]) }
@@ -193,8 +218,8 @@ public final class ForceLayout {
         for i in 0..<n where !pinned[i] {
             vx[i] -= x[i] * Self.gravity * a
             vy[i] -= y[i] * Self.gravity * a
-            vx[i] *= Self.velocityDecay
-            vy[i] *= Self.velocityDecay
+            vx[i] = min(max(vx[i] * Self.velocityDecay, -Self.maxSpeed), Self.maxSpeed)
+            vy[i] = min(max(vy[i] * Self.velocityDecay, -Self.maxSpeed), Self.maxSpeed)
             x[i] += vx[i]
             y[i] += vy[i]
         }
@@ -266,7 +291,7 @@ private struct Quadtree {
             mass[c] += 1; sumX[c] += px; sumY[c] += py
             if !hasChildren[c] {
                 if body[c] < 0 { body[c] = Int32(b); return }
-                if depth >= 28 { return } // coincident points stay aggregated in one leaf
+                if depth >= ForceLayout.maxDepth { return } // coincident points stay aggregated in one leaf
                 let old = Int(body[c])
                 body[c] = -1
                 hasChildren[c] = true
@@ -293,13 +318,14 @@ private struct Quadtree {
             var dx = px - comX, dy = py - comY
             var d2 = dx * dx + dy * dy
             let size = half[c] * 2
-            if !hasChildren[c] || size * size < theta2 * d2 {
+            let containsSelf = abs(px - cx[c]) <= half[c] && abs(py - cy[c]) <= half[c]
+            if !hasChildren[c] || (!containsSelf && size * size < theta2 * d2) {
                 if d2 < 1e-6 {
                     // Deterministic nudge for exactly coincident points.
-                    dx = Double(i % 7 + 1) * 1e-3; dy = Double(i % 5 + 1) * 1e-3
+                    dx = Double(i % 7 + 1) * 0.1; dy = Double(i % 5 + 1) * 0.1
                     d2 = dx * dx + dy * dy
                 }
-                let f = m / d2
+                let f = m / max(d2, ForceLayout.minDistance2)
                 fx += dx * f; fy += dy * f
             } else {
                 for k in 0..<4 {

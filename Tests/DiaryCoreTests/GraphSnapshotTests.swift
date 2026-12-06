@@ -54,4 +54,12 @@ final class GraphSnapshotTests: XCTestCase {
         XCTAssertTrue(snapshot.edges.isEmpty)
         XCTAssertEqual(snapshot.nodes.count, 1)
     }
+
+    func testDuplicateIDsGiveOneNode() {
+        let note = Note(space: .knowledge, kind: .note, body: "x")
+        let entity = DiaryEntity(name: "A", kind: .topic)
+        let graph = DiaryGraph(entities: [entity, entity])
+        let snapshot = GraphSnapshot.build(graph: graph, notes: [note, note])
+        XCTAssertEqual(snapshot.nodes.count, 2)
+    }
 }

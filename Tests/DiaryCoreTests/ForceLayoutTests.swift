@@ -89,6 +89,34 @@ final class ForceLayoutTests: XCTestCase {
         XCTAssertEqual(layout.positions.count, 31)
     }
 
+    func testBarnesHutCloseToBruteForce() {
+        let layout = ForceLayout(snapshot: randomSnapshot(nodes: 200, edges: 300, seed: 11), seed: 4)
+        layout.step(count: 20)
+        let approx = layout.barnesHutRepulsion(), exact = layout.bruteForceRepulsion()
+        var errSq = 0.0, refSq = 0.0
+        for i in 0..<exact.count {
+            let ex = Double(approx[i].x - exact[i].x), ey = Double(approx[i].y - exact[i].y)
+            errSq += ex * ex + ey * ey
+            refSq += Double(exact[i].x * exact[i].x + exact[i].y * exact[i].y)
+        }
+        let relative = (errSq / refSq).squareRoot()
+        XCTAssertLessThan(relative, 0.10, "relative RMS force error \(relative)")
+    }
+
+    func testNonFinitePinIsIgnoredAndCoincidentNodesStayFinite() {
+        let ids = (0..<5).map { _ in UUID() }
+        let nodes = ids.map { GraphNode(id: $0, label: "", kind: .note, degree: 0) }
+        let layout = ForceLayout(snapshot: GraphSnapshot(nodes: nodes, edges: []), seed: 1)
+        layout.pin(ids[0], at: CGPoint(x: CGFloat.nan, y: 0))
+        layout.pin(ids[1], at: CGPoint(x: 10, y: 10))
+        for id in ids.dropFirst(2) { layout.pin(id, at: CGPoint(x: 10, y: 10)) }
+        layout.pin(ids[1], at: nil)
+        layout.step(count: 50)
+        for p in layout.positions.values {
+            XCTAssertTrue(p.x.isFinite && p.y.isFinite)
+        }
+    }
+
     func testEmptyAndSingleNodeSnapshotsDoNotCrash() {
         ForceLayout(snapshot: GraphSnapshot(nodes: [], edges: []), seed: 1).step(count: 5)
         let node = GraphNode(id: UUID(), label: "a", kind: .note, degree: 0)

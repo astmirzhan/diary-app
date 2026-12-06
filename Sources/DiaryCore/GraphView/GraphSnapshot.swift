@@ -53,10 +53,13 @@ public struct GraphSnapshot: Equatable, Sendable {
             degree[mention.entityID, default: 0] += 1
         }
 
-        let noteNodes = notes.map {
+        var seenIDs = Set<UUID>()
+        let uniqueNotes = notes.filter { seenIDs.insert($0.id).inserted }
+        let uniqueEntities = graph.entities.filter { seenIDs.insert($0.id).inserted }
+        let noteNodes = uniqueNotes.map {
             GraphNode(id: $0.id, label: label(for: $0), kind: .note, degree: degree[$0.id] ?? 0)
         }
-        let entityNodes = graph.entities.map {
+        let entityNodes = uniqueEntities.map {
             GraphNode(id: $0.id, label: $0.name, kind: .entity($0.kind), degree: degree[$0.id] ?? 0)
         }
         return GraphSnapshot(nodes: noteNodes + entityNodes, edges: edges)
