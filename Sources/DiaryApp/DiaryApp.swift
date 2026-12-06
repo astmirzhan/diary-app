@@ -3,39 +3,65 @@ import DiaryCore
 
 @main
 struct DiaryApp: App {
-    @StateObject private var model = AppModel.sample()
-    @State private var capture: QuickCapturePanel?
-    @State private var hotKey: HotKey?
+    @StateObject private var model: AppModel
+    private let capture: QuickCapturePanel
+    private let hotKey: HotKey
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
+        let model = AppComposition.makeModel()
+        _model = StateObject(wrappedValue: model)
+        // Registered at launch so ⌥⌘N works before any window appears.
+        let capture = QuickCapturePanel(model: model)
+        self.capture = capture
+        hotKey = HotKey(keyCode: HotKey.defaultKeyCode, modifiers: HotKey.defaultModifiers) {
+            Task { @MainActor in capture.toggle() }
+        }
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .onAppear { registerHotKey() }
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 980, height: 640)
 
         MenuBarExtra("Diary", systemImage: "book") {
-            Button("Quick note") { capture?.show() }
+            Button("Quick note") { capture.show() }
                 .keyboardShortcut("n", modifiers: [.option, .command])
             Divider()
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
     }
+}
 
-    private func registerHotKey() {
-        guard hotKey == nil else { return }
-        let panel = QuickCapturePanel(model: model)
-        capture = panel
-        hotKey = HotKey(keyCode: HotKey.defaultKeyCode, modifiers: HotKey.defaultModifiers) {
-            Task { @MainActor in panel.toggle() }
+/// Builds the real storage, migration and extraction stack.
+@MainActor
+enum AppComposition {
+    static func makeModel() -> AppModel {
+        let paths = SpacePaths(root: storageRoot())
+        migrateLegacyEntries(into: paths)
+        let coordinator = ExtractionCoordinator(paths: paths, extractor: StubExtractor())
+        let model = AppModel(repository: FileNoteRepository(paths: paths), coordinator: coordinator)
+        model.graphView = { _ in AnyView(GraphScreen()) }
+        return model
+    }
+
+    /// `DIARY_ROOT` overrides the storage folder (development and manual checks).
+    private static func storageRoot() -> URL {
+        if let override = ProcessInfo.processInfo.environment["DIARY_ROOT"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
         }
+        return SpacePaths.defaultRoot()
+    }
+
+    /// Old single-space entries live in `<root>/entries`; they are copied into Personal days once.
+    private static func migrateLegacyEntries(into paths: SpacePaths) {
+        let legacy = paths.root.appendingPathComponent("entries", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: legacy.path) else { return }
+        _ = try? LegacyMigration.migrateReporting(legacyEntries: legacy, into: paths)
     }
 }
 
@@ -57,7 +83,7 @@ struct RootView: View {
 
     @ViewBuilder private var detail: some View {
         switch model.section {
-        case .today: TodayView().id(model.space)
+        case .today: TodayView().id("\(model.todayKey)-\(model.todayToken)")
         case .newNote: NewNoteView().id(model.newNoteToken)
         case .notes: NotesListView()
         case .graph: model.graphView(model.space)

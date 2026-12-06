@@ -23,6 +23,7 @@ struct NoteEditorView: View {
             TextEditor(text: $draft.body)
                 .font(.body)
                 .padding(12)
+            LinksBar(entities: linkedEntities) { model.undoLink(entityID: $0, note: draft) }
             SuggestionsBar(
                 mentions: model.graph.unresolvedMentions.filter { $0.entryID == draft.id },
                 entities: model.graph.entities,
@@ -34,6 +35,11 @@ struct NoteEditorView: View {
         .onChange(of: draft) { _, _ in scheduleSave() }
         .onDisappear { flush() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in flush() }
+    }
+
+    private var linkedEntities: [DiaryEntity] {
+        let ids = Set(model.graph.mentions.filter { $0.noteID == draft.id }.map(\.entityID))
+        return model.graph.entities.filter { ids.contains($0.id) }
     }
 
     private var trackerFields: some View {
