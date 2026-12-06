@@ -15,19 +15,13 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         let urls = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         return urls
             .filter { $0.pathExtension == "md" }
-            .compactMap { url -> Note? in
-                guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-                return NoteMarkdown.decode(text, space: space, kind: Self.kind(of: url, space: space))
-            }
+            .compactMap { self.load($0, space: space) }
             .sorted { $0.created > $1.created }
     }
 
     public func day(_ date: String) throws -> Note {
         let url = fileURL(space: .personal, kind: .day, day: date, id: UUID())
-        if let text = try? String(contentsOf: url, encoding: .utf8),
-           let note = NoteMarkdown.decode(text, space: .personal, kind: .day) {
-            return note
-        }
+        if let note = load(url, space: .personal) { return note }
         return Note(space: .personal, kind: .day, day: date)
     }
 
@@ -44,6 +38,29 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         if fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)
         }
+    }
+
+    /// Loads one file. A file without an id gets one and is written back once so it stays stable.
+    private func load(_ url: URL, space: Space) -> Note? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              var (note, generated) = NoteMarkdown.decodeReportingID(
+                text, space: space, kind: Self.kind(of: url, space: space)
+              )
+        else { return nil }
+        if note.kind == .day, note.day == nil {
+            note.day = url.deletingPathExtension().lastPathComponent
+            generated = true
+        }
+        if generated {
+            do {
+                try save(note)
+                let target = fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
+                if target != url { try fileManager.removeItem(at: url) }
+            } catch {
+                // Read-only location: still usable, the id just is not persisted.
+            }
+        }
+        return note
     }
 
     private func fileURL(space: Space, kind: NoteKind, day: String?, id: UUID) -> URL {

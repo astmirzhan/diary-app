@@ -79,4 +79,20 @@ final class StorageTests: XCTestCase {
         )
         XCTAssertEqual(try legacy.load().count, 2, "legacy folder is kept")
     }
+
+    func testNoteWithoutIDLoadsAndGetsStableID() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let dir = paths.notesDirectory(for: .knowledge)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "---\ntags: x\n---\n\nFrom Obsidian".write(
+            to: dir.appendingPathComponent("idea.md"), atomically: true, encoding: .utf8
+        )
+        let repo = FileNoteRepository(paths: paths)
+        let first = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        let second = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        XCTAssertEqual(first.id, second.id)
+        XCTAssertEqual(first.body, "From Obsidian")
+        XCTAssertEqual(first.extraFrontMatter["tags"], "x")
+        XCTAssertEqual(try repo.all(in: .knowledge).count, 1)
+    }
 }

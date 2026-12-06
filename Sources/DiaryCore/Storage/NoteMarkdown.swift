@@ -16,7 +16,15 @@ public enum NoteMarkdown {
         return lines.joined(separator: "\n") + "\n\n" + note.body + "\n"
     }
 
+    /// A missing `id` (notes made in Obsidian or Finder) gets a fresh UUID.
     public static func decode(_ text: String, space: Space, kind: NoteKind) -> Note? {
+        decodeReportingID(text, space: space, kind: kind)?.note
+    }
+
+    /// Like `decode`, also tells whether the id had to be generated.
+    static func decodeReportingID(
+        _ text: String, space: Space, kind: NoteKind
+    ) -> (note: Note, generatedID: Bool)? {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         guard lines.first == "---",
               let end = lines.dropFirst().firstIndex(of: "---")
@@ -31,11 +39,12 @@ public enum NoteMarkdown {
             guard !key.isEmpty else { continue }
             if knownKeys.contains(key) { fields[key] = value } else { extras[key] = value }
         }
-        guard let idText = fields["id"], let id = UUID(uuidString: idText) else { return nil }
+        let storedID = fields["id"].flatMap { UUID(uuidString: $0) }
+        let id = storedID ?? UUID()
 
         let body = lines[(end + 1)...].joined(separator: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return Note(
+        let note = Note(
             id: id,
             space: space,
             kind: kind,
@@ -46,6 +55,7 @@ public enum NoteMarkdown {
             mood: fields["mood"].flatMap { Int($0) },
             extraFrontMatter: extras
         )
+        return (note, storedID == nil)
     }
 
     private static func formatter() -> ISO8601DateFormatter {
