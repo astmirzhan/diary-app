@@ -131,4 +131,34 @@ final class LinkingTests: XCTestCase {
         XCTAssertTrue(graph.mentions.isEmpty)
         XCTAssertTrue(graph.entities.isEmpty)
     }
+
+    func testUndoThroughResolvedAliasIsNeverRelinked() {
+        let bekzat = DiaryEntity(name: "Бекзат", kind: .person)
+        var graph = DiaryGraph(entities: [bekzat])
+        var decisions = Decisions()
+        decisions.resolve("Бека", to: bekzat.id)
+        Linker.apply([extracted("Бека")], to: note, graph: &graph, decisions: decisions)
+        XCTAssertEqual(graph.mentions.count, 1)
+        Linker.undoLink(entityID: bekzat.id, noteID: note.id, graph: &graph, decisions: &decisions)
+        Linker.apply([extracted("Бека")], to: note, graph: &graph, decisions: decisions)
+        XCTAssertTrue(graph.mentions.isEmpty)
+    }
+
+    func testUndoThroughLearnedAliasIsNeverRelinked() {
+        var graph = DiaryGraph()
+        var decisions = Decisions()
+        Linker.apply([extracted("Мексика", kind: .place)], to: note, graph: &graph, decisions: decisions)
+        let second = Note(space: .personal, kind: .day, day: "2026-12-07", body: "x")
+        Linker.apply(
+            [extracted("Мексика", surface: "мексиканский", kind: .place)],
+            to: second, graph: &graph, decisions: decisions
+        )
+        Linker.undoLink(entityID: graph.entities[0].id, noteID: second.id,
+                        graph: &graph, decisions: &decisions)
+        Linker.apply(
+            [extracted("мексиканский", kind: .place)],
+            to: second, graph: &graph, decisions: decisions
+        )
+        XCTAssertFalse(graph.mentions.contains { $0.noteID == second.id })
+    }
 }

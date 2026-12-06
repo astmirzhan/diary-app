@@ -64,7 +64,10 @@ public enum Linker {
         decisions: inout Decisions
     ) {
         if let entity = graph.entities.first(where: { $0.id == entityID }) {
-            decisions.reject(entity.name)
+            // Reject every form that could link this entity again: name, aliases (this covers
+            // surfaces learned from notes) and the keys the user resolved to it.
+            for form in [entity.name] + entity.aliases { decisions.reject(form) }
+            for (key, id) in decisions.aliases where id == entityID { decisions.rejected.insert(key) }
         }
         graph.mentions.removeAll { $0.entityID == entityID && $0.noteID == noteID }
         removeOrphans(&graph)
