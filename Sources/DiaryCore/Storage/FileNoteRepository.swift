@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Stores notes as Markdown files: Personal `days/YYYY-MM-DD.md`, Knowledge `notes/<uuid>.md`.
@@ -60,36 +61,50 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Loads one file. A file without an id gets one and is written back once so it stays stable.
+    /// Loads one file. The file is rewritten only when its front matter was fully understood
+    /// and it lacked an id or a day; otherwise the id is derived from the path and nothing is written.
     private func load(_ url: URL, space: Space) -> Note? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8),
-              var (note, generated) = NoteMarkdown.decodeReportingID(
-                text, space: space, kind: Self.kind(of: url, space: space)
-              )
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8)
         else { return nil }
-        if note.kind == .day, note.day == nil {
-            note.day = url.deletingPathExtension().lastPathComponent
-            generated = true
+        let created = (try? fileManager.attributesOfItem(atPath: url.path)[.creationDate] as? Date)
+            ?? Date()
+        let stem = url.deletingPathExtension().lastPathComponent
+        let looksLikeDay = stem.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+        let decoded = NoteMarkdown.decodeDetailed(
+            text, space: space, kind: space == .personal ? .day : .note,
+            fallbackID: stableID(for: url), fallbackCreated: created
+        )
+        var note = decoded.note
+        var dayDerived = false
+        if space == .personal {
+            if note.day == nil, looksLikeDay {
+                note.day = stem
+                dayDerived = true
+            }
+            note.kind = note.day != nil ? .day : .note
         }
         remember(note.id, url)
-        if generated {
-            do {
-                try save(note)
-            } catch {
-                // Read-only location: still usable, the id just is not persisted.
-            }
+        if decoded.hadFrontMatter, decoded.fullyParsed, !decoded.idStored || dayDerived {
+            try? save(note)
         }
         return note
+    }
+
+    /// Deterministic UUID (v5-style, SHA-256) of the path relative to the storage root.
+    private func stableID(for url: URL) -> UUID {
+        let rootPath = paths.root.standardizedFileURL.path
+        var path = url.standardizedFileURL.path
+        if path.hasPrefix(rootPath) { path = String(path.dropFirst(rootPath.count)) }
+        var bytes = Array(SHA256.hash(data: Data(("diary-app:" + path).utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x50
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
     private func fileURL(space: Space, kind: NoteKind, day: String?, id: UUID) -> URL {
         let name = (kind == .day ? day : nil) ?? id.uuidString
         return paths.notesDirectory(for: space).appendingPathComponent("\(name).md")
-    }
-
-    /// Personal files named by date are day notes; everything else is a plain note.
-    private static func kind(of url: URL, space: Space) -> NoteKind {
-        let stem = url.deletingPathExtension().lastPathComponent
-        return space == .personal && UUID(uuidString: stem) == nil ? .day : .note
     }
 }

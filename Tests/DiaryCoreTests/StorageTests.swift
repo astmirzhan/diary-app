@@ -113,4 +113,64 @@ final class StorageTests: XCTestCase {
         try repo.delete(note)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
     }
+
+    private func writeOutside(_ paths: SpacePaths, _ space: Space, _ name: String, _ text: String) throws -> URL {
+        let dir = paths.notesDirectory(for: space)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    func testYAMLListsAndBlocksSurviveLoadAndSave() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\ntags:\n  - history\n  - psy\nsummary: |\n  line one\n  line two\naliases: [a, \"b: c\"]\n# comment\n---\n\nBody"
+        let url = try writeOutside(paths, .knowledge, "idea.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        let onDisk = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(onDisk.contains("tags:\n  - history\n  - psy"))
+        note.body = "edited"
+        try repo.save(note)
+        let saved = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(saved.contains("tags:\n  - history\n  - psy\n"))
+        XCTAssertTrue(saved.contains("summary: |\n  line one\n  line two\n"))
+        XCTAssertTrue(saved.contains("aliases: [a, \"b: c\"]"))
+        XCTAssertTrue(saved.contains("# comment"))
+        XCTAssertTrue(saved.hasSuffix("edited\n"))
+    }
+
+    func testFileWithoutFrontMatterIsNotRewrittenOnLoad() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let url = try writeOutside(paths, .knowledge, "plain.md", "Just text\nno front matter")
+        let first = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .knowledge).first)
+        let second = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .knowledge).first)
+        XCTAssertEqual(first.id, second.id, "path-derived id is stable")
+        XCTAssertEqual(first.body, "Just text\nno front matter")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "Just text\nno front matter")
+    }
+
+    func testUnparsableFrontMatterIsNotRewrittenOnLoad() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\nstray line\ntitle: x\n---\n\nBody"
+        let url = try writeOutside(paths, .knowledge, "odd.md", text)
+        _ = try FileNoteRepository(paths: paths).all(in: .knowledge)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), text)
+    }
+
+    func testBOMAndCRLFDecode() throws {
+        let text = "\u{FEFF}---\r\nid: 11111111-1111-1111-1111-111111111111\r\ncreated: 2026-12-06T10:00:00Z\r\n---\r\n\r\nHello\r\n"
+        let note = try XCTUnwrap(NoteMarkdown.decode(text, space: .knowledge, kind: .note))
+        XCTAssertEqual(note.id.uuidString, "11111111-1111-1111-1111-111111111111")
+        XCTAssertEqual(note.body, "Hello")
+    }
+
+    func testUnreadableKnownValuesAreKept() throws {
+        let text = "---\nid: \"11111111-1111-1111-1111-111111111111\"\nweight: 72,5\nmood: 7.0\n---\n\nx"
+        let note = try XCTUnwrap(NoteMarkdown.decode(text, space: .personal, kind: .day))
+        XCTAssertEqual(note.id.uuidString, "11111111-1111-1111-1111-111111111111")
+        let again = NoteMarkdown.encode(note)
+        XCTAssertTrue(again.contains("weight: 72,5"))
+        XCTAssertTrue(again.contains("mood: 7.0"))
+    }
 }
