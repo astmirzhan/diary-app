@@ -1,0 +1,110 @@
+import Foundation
+
+/// Turns extraction results into graph mentions. Pure functions over `DiaryGraph`.
+public enum Linker {
+    public static func apply(
+        _ extracted: [ExtractedEntity],
+        to note: Note,
+        graph: inout DiaryGraph,
+        decisions: Decisions
+    ) {
+        // 1. Forget everything this note said before.
+        graph.mentions.removeAll { $0.noteID == note.id }
+        graph.unresolvedMentions.removeAll { $0.entryID == note.id }
+
+        for item in extracted {
+            let name = item.name.lowercased()
+            let surface = item.surface.lowercased()
+
+            // 2. Rejected names are skipped.
+            if decisions.rejected.contains(name) || decisions.rejected.contains(surface) { continue }
+
+            // 3. Remembered decision.
+            if let id = decisions.aliases[surface] ?? decisions.aliases[name],
+               let index = graph.entities.firstIndex(where: { $0.id == id }) {
+                link(entityAt: index, item: item, note: note, graph: &graph)
+                continue
+            }
+
+            // 4. Exact name or alias match within the same kind.
+            let candidates = graph.entities.indices.filter { index in
+                let entity = graph.entities[index]
+                guard entity.kind == item.kind else { return false }
+                let known = ([entity.name] + entity.aliases).map { $0.lowercased() }
+                return known.contains(name) || known.contains(surface)
+            }
+            switch candidates.count {
+            case 0:
+                graph.entities.append(DiaryEntity(name: item.name, kind: item.kind))
+                link(entityAt: graph.entities.count - 1, item: item, note: note, graph: &graph)
+            case 1:
+                link(entityAt: candidates[0], item: item, note: note, graph: &graph)
+            default:
+                let alreadyAsked = graph.unresolvedMentions.contains {
+                    $0.entryID == note.id && $0.name.lowercased() == name
+                }
+                if !alreadyAsked {
+                    graph.unresolvedMentions.append(UnresolvedMention(
+                        entryID: note.id,
+                        name: item.name,
+                        candidateEntityIDs: candidates.map { graph.entities[$0].id }
+                    ))
+                }
+            }
+        }
+
+        removeOrphans(&graph)
+    }
+
+    /// Removes the link and remembers the name so it is not linked again.
+    public static func undoLink(
+        entityID: UUID,
+        noteID: UUID,
+        graph: inout DiaryGraph,
+        decisions: inout Decisions
+    ) {
+        if let entity = graph.entities.first(where: { $0.id == entityID }) {
+            decisions.reject(entity.name)
+        }
+        graph.mentions.removeAll { $0.entityID == entityID && $0.noteID == noteID }
+        removeOrphans(&graph)
+    }
+
+    public static func removeNote(_ noteID: UUID, graph: inout DiaryGraph) {
+        graph.mentions.removeAll { $0.noteID == noteID }
+        graph.unresolvedMentions.removeAll { $0.entryID == noteID }
+        graph.relations.removeAll { $0.entryID == noteID }
+        removeOrphans(&graph)
+    }
+
+    private static func link(
+        entityAt index: Int,
+        item: ExtractedEntity,
+        note: Note,
+        graph: inout DiaryGraph
+    ) {
+        let entity = graph.entities[index]
+        let mention = Mention(entityID: entity.id, noteID: note.id, paragraph: item.paragraph)
+        if !graph.mentions.contains(mention) { graph.mentions.append(mention) }
+
+        // Learn the surface form so "в Мексике" finds "Мексика" next time.
+        let known = ([entity.name] + entity.aliases).map { $0.lowercased() }
+        if !known.contains(item.surface.lowercased()) {
+            graph.entities[index].aliases.append(item.surface)
+        }
+    }
+
+    /// Drops entities with no mentions, unless a pending suggestion still points at them.
+    private static func removeOrphans(_ graph: inout DiaryGraph) {
+        let mentioned = Set(graph.mentions.map(\.entityID))
+        let candidates = Set(graph.unresolvedMentions.flatMap(\.candidateEntityIDs))
+        let removed = Set(
+            graph.entities.map(\.id).filter { !mentioned.contains($0) && !candidates.contains($0) }
+        )
+        guard !removed.isEmpty else { return }
+        graph.entities.removeAll { removed.contains($0.id) }
+        graph.relations.removeAll {
+            removed.contains($0.sourceEntityID) || removed.contains($0.targetEntityID)
+        }
+    }
+}
