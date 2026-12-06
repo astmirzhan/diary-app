@@ -4,6 +4,8 @@ import DiaryCore
 @main
 struct DiaryApp: App {
     @StateObject private var model = AppModel.sample()
+    @State private var capture: QuickCapturePanel?
+    @State private var hotKey: HotKey?
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -14,9 +16,26 @@ struct DiaryApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .onAppear { registerHotKey() }
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 980, height: 640)
+
+        MenuBarExtra("Diary", systemImage: "book") {
+            Button("Quick note") { capture?.show() }
+                .keyboardShortcut("n", modifiers: [.option, .command])
+            Divider()
+            Button("Quit") { NSApplication.shared.terminate(nil) }
+        }
+    }
+
+    private func registerHotKey() {
+        guard hotKey == nil else { return }
+        let panel = QuickCapturePanel(model: model)
+        capture = panel
+        hotKey = HotKey(keyCode: HotKey.defaultKeyCode, modifiers: HotKey.defaultModifiers) {
+            Task { @MainActor in panel.toggle() }
+        }
     }
 }
 
