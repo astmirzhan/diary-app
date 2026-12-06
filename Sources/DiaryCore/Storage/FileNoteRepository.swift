@@ -4,6 +4,9 @@ import Foundation
 public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     private let paths: SpacePaths
     private let fileManager = FileManager.default
+    private let lock = NSLock()
+    /// Where each loaded note lives, so outside files keep their names.
+    private var knownURLs: [UUID: URL] = [:]
 
     public init(paths: SpacePaths) {
         self.paths = paths
@@ -26,18 +29,35 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     }
 
     public func save(_ note: Note) throws {
-        let url = fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
+        let url = targetURL(for: note)
         try fileManager.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try Data(NoteMarkdown.encode(note).utf8).write(to: url, options: .atomic)
+        remember(note.id, url)
     }
 
     public func delete(_ note: Note) throws {
-        let url = fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
+        let url = targetURL(for: note)
         if fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)
         }
+        lock.lock()
+        knownURLs[note.id] = nil
+        lock.unlock()
+    }
+
+    private func targetURL(for note: Note) -> URL {
+        lock.lock()
+        defer { lock.unlock() }
+        return knownURLs[note.id]
+            ?? fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
+    }
+
+    private func remember(_ id: UUID, _ url: URL) {
+        lock.lock()
+        knownURLs[id] = url
+        lock.unlock()
     }
 
     /// Loads one file. A file without an id gets one and is written back once so it stays stable.
@@ -51,11 +71,10 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
             note.day = url.deletingPathExtension().lastPathComponent
             generated = true
         }
+        remember(note.id, url)
         if generated {
             do {
                 try save(note)
-                let target = fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
-                if target != url { try fileManager.removeItem(at: url) }
             } catch {
                 // Read-only location: still usable, the id just is not persisted.
             }

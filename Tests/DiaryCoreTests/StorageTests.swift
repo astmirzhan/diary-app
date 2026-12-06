@@ -95,4 +95,22 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(first.extraFrontMatter["tags"], "x")
         XCTAssertEqual(try repo.all(in: .knowledge).count, 1)
     }
+
+    func testOutsideFileKeepsItsName() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let dir = paths.notesDirectory(for: .knowledge)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "---\ntags: x\n---\n\nFrom Obsidian".write(
+            to: dir.appendingPathComponent("idea.md"), atomically: true, encoding: .utf8
+        )
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        note.body = "edited"
+        try repo.save(note)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertEqual(files, ["idea.md"])
+        XCTAssertEqual(try repo.all(in: .knowledge).first?.body, "edited")
+        try repo.delete(note)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+    }
 }
