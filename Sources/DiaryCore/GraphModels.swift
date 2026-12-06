@@ -5,6 +5,12 @@ public enum EntityKind: String, Codable, Sendable {
     case project
     case topic
     case emotion
+    case place
+    case organisation
+    case concept
+    case resource
+    case event
+    case subject
 }
 
 public struct DiaryEntity: Identifiable, Codable, Equatable, Sendable {
@@ -67,18 +73,49 @@ public struct UnresolvedMention: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// A link from a note paragraph to an entity.
+public struct Mention: Codable, Equatable, Sendable {
+    public let entityID: UUID
+    public let noteID: UUID
+    public let paragraph: Int
+
+    public init(entityID: UUID, noteID: UUID, paragraph: Int) {
+        self.entityID = entityID
+        self.noteID = noteID
+        self.paragraph = paragraph
+    }
+}
+
 public struct DiaryGraph: Codable, Equatable, Sendable {
     public var entities: [DiaryEntity]
     public var relations: [DiaryRelation]
     public var unresolvedMentions: [UnresolvedMention]
+    public var mentions: [Mention]
 
     public init(
         entities: [DiaryEntity] = [],
         relations: [DiaryRelation] = [],
-        unresolvedMentions: [UnresolvedMention] = []
+        unresolvedMentions: [UnresolvedMention] = [],
+        mentions: [Mention] = []
     ) {
         self.entities = entities
         self.relations = relations
         self.unresolvedMentions = unresolvedMentions
+        self.mentions = mentions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case entities, relations, unresolvedMentions, mentions
+    }
+
+    /// Older graph.json files have no `mentions`; they decode with an empty list.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entities = try container.decodeIfPresent([DiaryEntity].self, forKey: .entities) ?? []
+        relations = try container.decodeIfPresent([DiaryRelation].self, forKey: .relations) ?? []
+        unresolvedMentions = try container.decodeIfPresent(
+            [UnresolvedMention].self, forKey: .unresolvedMentions
+        ) ?? []
+        mentions = try container.decodeIfPresent([Mention].self, forKey: .mentions) ?? []
     }
 }
