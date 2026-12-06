@@ -62,6 +62,33 @@ final class ForceLayoutTests: XCTestCase {
         XCTAssertNotEqual(layout.positions[id], CGPoint(x: 500, y: -500))
     }
 
+    func testUpdateKeepsExistingPositions() {
+        let snapshot = randomSnapshot(nodes: 30, edges: 40, seed: 5)
+        let layout = ForceLayout(snapshot: snapshot, seed: 2)
+        layout.step(count: 100)
+        let before = layout.positions
+        let removed = snapshot.nodes[0].id
+        let anchor = snapshot.nodes[1].id
+        let added = GraphNode(id: UUID(), label: "new", kind: .note, degree: 1)
+        let lonely = GraphNode(id: UUID(), label: "lonely", kind: .note, degree: 0)
+        let next = GraphSnapshot(
+            nodes: Array(snapshot.nodes.dropFirst()) + [added, lonely],
+            edges: snapshot.edges.filter { $0.from != removed && $0.to != removed }
+                + [GraphEdge(from: added.id, to: anchor)]
+        )
+        layout.update(snapshot: next)
+        XCTAssertNil(layout.positions[removed])
+        for node in snapshot.nodes.dropFirst() {
+            XCTAssertEqual(layout.positions[node.id], before[node.id])
+        }
+        let p = layout.positions[added.id]!, q = before[anchor]!
+        XCTAssertLessThan(hypot(p.x - q.x, p.y - q.y), 40)
+        XCTAssertNotNil(layout.positions[lonely.id])
+        XCTAssertFalse(layout.isSettled)
+        layout.step(count: 5) // keeps running on the new node set
+        XCTAssertEqual(layout.positions.count, 31)
+    }
+
     func testEmptyAndSingleNodeSnapshotsDoNotCrash() {
         ForceLayout(snapshot: GraphSnapshot(nodes: [], edges: []), seed: 1).step(count: 5)
         let node = GraphNode(id: UUID(), label: "a", kind: .note, degree: 0)

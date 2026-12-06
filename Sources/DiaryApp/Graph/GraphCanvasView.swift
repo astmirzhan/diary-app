@@ -17,8 +17,23 @@ struct GraphCanvasView: View {
     @State private var pinchBase: CGFloat?
     @State private var scrollMonitor: Any?
 
-    private let nodesByID: [UUID: GraphNode]
-    private let neighbours: [UUID: Set<UUID>]
+    private var nodesByID: [UUID: GraphNode] { lookup.nodes }
+    private var neighbours: [UUID: Set<UUID>] { lookup.neighbours }
+    @State private var lookup: Lookup
+
+    private struct Lookup {
+        var nodes: [UUID: GraphNode]
+        var neighbours: [UUID: Set<UUID>]
+
+        init(_ snapshot: GraphSnapshot) {
+            nodes = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { ($0.id, $0) })
+            neighbours = [:]
+            for edge in snapshot.edges {
+                neighbours[edge.from, default: []].insert(edge.to)
+                neighbours[edge.to, default: []].insert(edge.from)
+            }
+        }
+    }
 
     private enum DragState {
         case pan(start: CGSize)
@@ -32,13 +47,7 @@ struct GraphCanvasView: View {
         self.snapshot = snapshot
         self.onOpen = onOpen
         _layout = State(initialValue: ForceLayout(snapshot: snapshot, seed: 1))
-        nodesByID = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { ($0.id, $0) })
-        var adjacency: [UUID: Set<UUID>] = [:]
-        for edge in snapshot.edges {
-            adjacency[edge.from, default: []].insert(edge.to)
-            adjacency[edge.to, default: []].insert(edge.from)
-        }
-        neighbours = adjacency
+        _lookup = State(initialValue: Lookup(snapshot))
     }
 
     var body: some View {
@@ -64,6 +73,12 @@ struct GraphCanvasView: View {
             .onAppear { installScrollMonitor(size: size) }
             .onChange(of: size) { _, newSize in installScrollMonitor(size: newSize) }
             .onDisappear { removeScrollMonitor() }
+            .onChange(of: snapshot) { _, new in
+                lookup = Lookup(new)
+                layout.update(snapshot: new)
+                if let id = hoveredID, lookup.nodes[id] == nil { hoveredID = nil }
+                tick &+= 1
+            }
             .task { await runLayout() }
         }
         .accessibilityLabel("Graph")

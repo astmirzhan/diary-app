@@ -39,9 +39,10 @@ public final class ForceLayout {
     private static let theta2 = 0.81 // theta = 0.9, squared
     private static let maxDepth = 28
 
-    private let ids: [UUID]
-    private let edgeA: [Int]
-    private let edgeB: [Int]
+    private var ids: [UUID]
+    private var edgeA: [Int]
+    private var edgeB: [Int]
+    private var rng: SplitMix64
     private var x: [Double]
     private var y: [Double]
     private var vx: [Double]
@@ -76,6 +77,7 @@ public final class ForceLayout {
             xs[i] = r * cos(theta)
             ys[i] = r * sin(theta)
         }
+        self.rng = rng
         x = xs; y = ys
         vx = [Double](repeating: 0, count: n)
         vy = vx
@@ -96,6 +98,56 @@ public final class ForceLayout {
         } else {
             pinned[i] = false
         }
+    }
+
+    /// Adopts a new snapshot without a restart: surviving nodes keep position, velocity and pin;
+    /// new nodes start next to a placed neighbour (else near the centre); removed nodes vanish.
+    /// The layout re-heats to a moderate temperature.
+    public func update(snapshot: GraphSnapshot) {
+        let newIDs = snapshot.nodes.map(\.id)
+        var newIndex: [UUID: Int] = [:]
+        for (i, id) in newIDs.enumerated() { newIndex[id] = i }
+
+        var a: [Int] = [], b: [Int] = []
+        var adjacency = [[Int]](repeating: [], count: newIDs.count)
+        for edge in snapshot.edges {
+            if let i = newIndex[edge.from], let j = newIndex[edge.to], i != j {
+                a.append(i); b.append(j)
+                adjacency[i].append(j); adjacency[j].append(i)
+            }
+        }
+
+        let n = newIDs.count
+        var nx = [Double](repeating: 0, count: n), ny = nx, nvx = nx, nvy = nx
+        var npinned = [Bool](repeating: false, count: n)
+        var placed = [Bool](repeating: false, count: n)
+        for i in 0..<n {
+            if let old = indexByID[newIDs[i]] {
+                nx[i] = x[old]; ny[i] = y[old]; nvx[i] = vx[old]; nvy[i] = vy[old]
+                npinned[i] = pinned[old]
+                placed[i] = true
+            }
+        }
+        let spread = Self.linkDistance * 0.5
+        for i in 0..<n where !placed[i] {
+            let anchor = adjacency[i].first { placed[$0] }
+            let theta = 2 * Double.pi * rng.nextUnit()
+            let r = spread * (0.5 + 0.5 * rng.nextUnit())
+            if let anchor {
+                nx[i] = nx[anchor] + r * cos(theta)
+                ny[i] = ny[anchor] + r * sin(theta)
+            } else {
+                nx[i] = r * cos(theta)
+                ny[i] = r * sin(theta)
+            }
+            placed[i] = true
+        }
+
+        ids = newIDs; indexByID = newIndex
+        edgeA = a; edgeB = b
+        x = nx; y = ny; vx = nvx; vy = nvy; pinned = npinned
+        alpha = max(alpha, 0.3)
+        publish()
     }
 
     public func step(count: Int) {
