@@ -264,4 +264,23 @@ final class StorageTests: XCTestCase {
         let again = try FileNoteRepository(paths: paths).all(in: .knowledge)
         XCTAssertEqual(Set(notes.map(\.id)), Set(again.map(\.id)))
     }
+
+    func testMigrationKeepsSimilarEntriesAndIsIdempotentAfterEdits() throws {
+        let root = tempRoot()
+        let legacyDir = root.appendingPathComponent("entries")
+        let legacy = EntryStore(directory: legacyDir)
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        try legacy.save(DiaryEntry(createdAt: base, body: "Устал. Лёг спать."))
+        try legacy.save(DiaryEntry(createdAt: base.addingTimeInterval(60), body: "Устал."))
+        let paths = SpacePaths(root: root.appendingPathComponent("new"))
+        XCTAssertEqual(try LegacyMigration.migrate(legacyEntries: legacyDir, into: paths), 2)
+
+        let repo = FileNoteRepository(paths: paths)
+        var day = try XCTUnwrap(try repo.all(in: .personal).first)
+        day.body = day.body.replacingOccurrences(of: "Лёг спать", with: "Лег спать")
+        try repo.save(day)
+        XCTAssertEqual(try LegacyMigration.migrate(legacyEntries: legacyDir, into: paths), 0)
+        let after = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .personal).first)
+        XCTAssertEqual(after.body, "Устал. Лег спать.\n\nУстал.")
+    }
 }

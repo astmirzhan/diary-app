@@ -33,6 +33,8 @@ public enum LegacyMigration {
             grouped[formatter.string(from: entry.createdAt), default: []].append(entry)
         }
 
+        let markerURL = paths.indexDirectory(for: .personal).appendingPathComponent("migrated-legacy.json")
+        var done = try loadMarker(markerURL)
         var migrated = 0
         var skipped: [String] = []
         for day in grouped.keys.sorted() {
@@ -40,20 +42,36 @@ public enum LegacyMigration {
             do {
                 var note = try repository.day(day)
                 if note.body.isEmpty { note.created = dayEntries[0].createdAt }
-                var added = 0
-                for entry in dayEntries {
+                var added: [UUID] = []
+                for entry in dayEntries where !done.contains(entry.id) {
                     let text = entry.body.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty, !note.body.contains(text) else { continue }
+                    guard !text.isEmpty else { continue }
                     note.body = note.body.isEmpty ? text : note.body + "\n\n" + text
-                    added += 1
+                    added.append(entry.id)
                 }
-                try repository.save(note)
-                migrated += added
+                if !added.isEmpty { try repository.save(note) }
+                done.formUnion(added)
+                migrated += added.count
             } catch {
                 // Never overwrite a day file we could not read.
                 skipped.append(day)
             }
         }
+        try saveMarker(done, to: markerURL)
         return MigrationReport(migrated: migrated, skippedDays: skipped)
+    }
+
+    /// Ids of legacy entries already moved, so a re-run never adds them twice.
+    private static func loadMarker(_ url: URL) throws -> Set<UUID> {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return Set(try JSONDecoder().decode([UUID].self, from: Data(contentsOf: url)))
+    }
+
+    private static func saveMarker(_ ids: Set<UUID>, to url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        let sorted = ids.sorted { $0.uuidString < $1.uuidString }
+        try JSONEncoder().encode(sorted).write(to: url, options: .atomic)
     }
 }
