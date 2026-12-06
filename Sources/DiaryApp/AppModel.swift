@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     func newNote() -> Note { Note(space: .knowledge, kind: .note) }
 
     func noteChanged(_ note: Note) {
-        let exists = notes.contains { $0.id == note.id }
+        let exists = ((try? repository.all(in: note.space)) ?? []).contains { $0.id == note.id }
         if !exists, note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            note.weight == nil, note.mood == nil { return }
         do {

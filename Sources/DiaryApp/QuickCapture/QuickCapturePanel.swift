@@ -9,7 +9,7 @@ private final class CaptureTextView: NSTextView {
 
     override func keyDown(with event: NSEvent) {
         let isReturn = event.keyCode == 36 || event.keyCode == 76
-        if isReturn && !event.modifierFlags.contains(.shift) {
+        if isReturn && !event.modifierFlags.contains(.shift) && !hasMarkedText() {
             onSubmit?()
         } else if event.keyCode == 53 {
             onCancel?()
