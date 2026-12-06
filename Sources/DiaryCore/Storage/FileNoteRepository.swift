@@ -1,6 +1,16 @@
 import CryptoKit
 import Foundation
 
+/// Refusals that protect files the app did not write or could not read.
+public enum NoteStorageError: Error, Equatable {
+    /// The file exists but could not be read.
+    case unreadable(URL)
+    /// An iCloud file that is not on this device yet; a download was requested.
+    case notDownloaded(URL)
+    /// A file exists at the target path and was never loaded by this repository.
+    case wouldOverwrite(URL)
+}
+
 /// Stores notes as Markdown files: Personal `days/YYYY-MM-DD.md`, Knowledge `notes/<uuid>.md`.
 public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     private let paths: SpacePaths
@@ -25,12 +35,18 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
 
     public func day(_ date: String) throws -> Note {
         let url = fileURL(space: .personal, kind: .day, day: date, id: UUID())
-        if let note = load(url, space: .personal) { return note }
+        if try exists(url) {
+            guard let note = load(url, space: .personal) else { throw NoteStorageError.unreadable(url) }
+            return note
+        }
+        // A day file renamed outside the app is still found by its `day:` key.
+        if let renamed = try all(in: .personal).first(where: { $0.day == date }) { return renamed }
         return Note(space: .personal, kind: .day, day: date)
     }
 
     public func save(_ note: Note) throws {
         let url = targetURL(for: note)
+        if !isKnown(note.id), try exists(url) { throw NoteStorageError.wouldOverwrite(url) }
         try fileManager.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
@@ -53,6 +69,31 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         defer { lock.unlock() }
         return knownURLs[note.id]
             ?? fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
+    }
+
+    private func isKnown(_ id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return knownURLs[id] != nil
+    }
+
+    /// True when a file is at `url`. Throws `notDownloaded` for an iCloud placeholder or a file
+    /// whose content is not local yet (and asks the system to download it).
+    private func exists(_ url: URL) throws -> Bool {
+        let placeholder = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).icloud")
+        if fileManager.fileExists(atPath: placeholder.path) {
+            try? fileManager.startDownloadingUbiquitousItem(at: url)
+            throw NoteStorageError.notDownloaded(url)
+        }
+        guard fileManager.fileExists(atPath: url.path) else { return false }
+        let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        if values?.isUbiquitousItem == true,
+           let status = values?.ubiquitousItemDownloadingStatus, status != .current {
+            try? fileManager.startDownloadingUbiquitousItem(at: url)
+            throw NoteStorageError.notDownloaded(url)
+        }
+        return true
     }
 
     private func remember(_ id: UUID, _ url: URL) {

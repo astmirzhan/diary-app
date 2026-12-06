@@ -173,4 +173,69 @@ final class StorageTests: XCTestCase {
         XCTAssertTrue(again.contains("weight: 72,5"))
         XCTAssertTrue(again.contains("mood: 7.0"))
     }
+
+    func testPlainDayFileIsNeverOverwrittenByNewNote() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let url = try writeOutside(paths, .personal, "2026-12-06.md", "outside text, no front matter")
+        let repo = FileNoteRepository(paths: paths)
+        var today = try repo.day("2026-12-06")
+        XCTAssertEqual(today.body, "outside text, no front matter")
+        today.body += "\nmore"
+        try repo.save(today)
+        XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("outside text, no front matter\nmore"))
+    }
+
+    func testSaveOfUnknownNoteOverExistingFileThrows() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let url = try writeOutside(paths, .personal, "2026-12-06.md", "precious")
+        let repo = FileNoteRepository(paths: paths)
+        let fresh = Note(space: .personal, kind: .day, day: "2026-12-06", body: "new")
+        XCTAssertThrowsError(try repo.save(fresh)) {
+            XCTAssertEqual($0 as? NoteStorageError, .wouldOverwrite(url))
+        }
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "precious")
+    }
+
+    func testUnreadableDayFileThrows() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let dir = paths.notesDirectory(for: .personal)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("2026-12-06.md")
+        try Data([0xff, 0xfe, 0xfa]).write(to: url)
+        XCTAssertThrowsError(try FileNoteRepository(paths: paths).day("2026-12-06")) {
+            XCTAssertEqual($0 as? NoteStorageError, .unreadable(url))
+        }
+    }
+
+    func testICloudPlaceholderThrowsNotDownloaded() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let dir = paths.notesDirectory(for: .personal)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data().write(to: dir.appendingPathComponent(".2026-12-06.md.icloud"))
+        let repo = FileNoteRepository(paths: paths)
+        XCTAssertThrowsError(try repo.day("2026-12-06")) {
+            XCTAssertEqual($0 as? NoteStorageError, .notDownloaded(dir.appendingPathComponent("2026-12-06.md")))
+        }
+        XCTAssertThrowsError(try repo.save(Note(space: .personal, kind: .day, day: "2026-12-06")))
+    }
+
+    func testMigrationSkipsUnreadableDayAndReportsIt() throws {
+        let root = tempRoot()
+        let legacyDir = root.appendingPathComponent("entries")
+        let legacy = EntryStore(directory: legacyDir)
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        try legacy.save(DiaryEntry(createdAt: base, body: "legacy text"))
+        let paths = SpacePaths(root: root.appendingPathComponent("new"))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let day = formatter.string(from: base)
+        let dir = paths.notesDirectory(for: .personal)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(day).md")
+        try Data([0xff, 0xfe, 0xfa]).write(to: url)
+        let report = try LegacyMigration.migrateReporting(legacyEntries: legacyDir, into: paths)
+        XCTAssertEqual(report, MigrationReport(migrated: 0, skippedDays: [day]))
+        XCTAssertEqual(try Data(contentsOf: url), Data([0xff, 0xfe, 0xfa]))
+    }
 }
