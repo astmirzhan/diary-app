@@ -17,7 +17,12 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     private let fileManager = FileManager.default
     private let lock = NSLock()
     /// Where each loaded note lives, so outside files keep their names.
-    private var knownURLs: [UUID: URL] = [:]
+    private var knownURLs: [NoteKey: URL] = [:]
+
+    private struct NoteKey: Hashable {
+        var space: Space
+        var id: UUID
+    }
 
     public init(paths: SpacePaths) {
         self.paths = paths
@@ -27,10 +32,17 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         let directory = paths.notesDirectory(for: space)
         guard fileManager.fileExists(atPath: directory.path) else { return [] }
         let urls = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        return urls
             .filter { $0.pathExtension == "md" }
-            .compactMap { self.load($0, space: space) }
-            .sorted { $0.created > $1.created }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        var claimed = Set<UUID>()
+        var notes: [Note] = []
+        for url in urls {
+            // A Finder copy keeps the same id; the later file gets its own stable id.
+            guard let note = load(url, space: space, claimedIDs: claimed) else { continue }
+            claimed.insert(note.id)
+            notes.append(note)
+        }
+        return notes.sorted { $0.created > $1.created }
     }
 
     public func day(_ date: String) throws -> Note {
@@ -46,12 +58,12 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
 
     public func save(_ note: Note) throws {
         let url = targetURL(for: note)
-        if !isKnown(note.id), try exists(url) { throw NoteStorageError.wouldOverwrite(url) }
+        if !isKnown(note), try exists(url) { throw NoteStorageError.wouldOverwrite(url) }
         try fileManager.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try Data(NoteMarkdown.encode(note).utf8).write(to: url, options: .atomic)
-        remember(note.id, url)
+        remember(note, url)
     }
 
     public func delete(_ note: Note) throws {
@@ -60,21 +72,21 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
             try fileManager.removeItem(at: url)
         }
         lock.lock()
-        knownURLs[note.id] = nil
+        knownURLs[NoteKey(space: note.space, id: note.id)] = nil
         lock.unlock()
     }
 
     private func targetURL(for note: Note) -> URL {
         lock.lock()
         defer { lock.unlock() }
-        return knownURLs[note.id]
+        return knownURLs[NoteKey(space: note.space, id: note.id)]
             ?? fileURL(space: note.space, kind: note.kind, day: note.day, id: note.id)
     }
 
-    private func isKnown(_ id: UUID) -> Bool {
+    private func isKnown(_ note: Note) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return knownURLs[id] != nil
+        return knownURLs[NoteKey(space: note.space, id: note.id)] != nil
     }
 
     /// True when a file is at `url`. Throws `notDownloaded` for an iCloud placeholder or a file
@@ -96,15 +108,15 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         return true
     }
 
-    private func remember(_ id: UUID, _ url: URL) {
+    private func remember(_ note: Note, _ url: URL) {
         lock.lock()
-        knownURLs[id] = url
+        knownURLs[NoteKey(space: note.space, id: note.id)] = url
         lock.unlock()
     }
 
     /// Loads one file. The file is rewritten only when its front matter was fully understood
     /// and it lacked an id or a day; otherwise the id is derived from the path and nothing is written.
-    private func load(_ url: URL, space: Space) -> Note? {
+    private func load(_ url: URL, space: Space, claimedIDs: Set<UUID> = []) -> Note? {
         guard let data = try? Data(contentsOf: url),
               let text = String(data: data, encoding: .utf8)
         else { return nil }
@@ -117,6 +129,15 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
             fallbackID: stableID(for: url), fallbackCreated: created
         )
         var note = decoded.note
+        var idReplaced = false
+        if claimedIDs.contains(note.id) {
+            note = Note(
+                id: stableID(for: url), space: note.space, kind: note.kind, created: note.created,
+                day: note.day, body: note.body, weight: note.weight, mood: note.mood,
+                extraFrontMatter: note.extraFrontMatter
+            )
+            idReplaced = true
+        }
         var dayDerived = false
         if space == .personal {
             if note.day == nil, looksLikeDay {
@@ -125,8 +146,8 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
             }
             note.kind = note.day != nil ? .day : .note
         }
-        remember(note.id, url)
-        if decoded.hadFrontMatter, decoded.fullyParsed, !decoded.idStored || dayDerived {
+        remember(note, url)
+        if decoded.hadFrontMatter, decoded.fullyParsed, !decoded.idStored || idReplaced || dayDerived {
             try? save(note)
         }
         return note

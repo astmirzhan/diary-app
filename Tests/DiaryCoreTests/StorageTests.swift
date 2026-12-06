@@ -238,4 +238,30 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(report, MigrationReport(migrated: 0, skippedDays: [day]))
         XCTAssertEqual(try Data(contentsOf: url), Data([0xff, 0xfe, 0xfa]))
     }
+
+    func testSameIDInTwoSpacesDoesNotLeak() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\nid: 11111111-1111-1111-1111-111111111111\ncreated: 2026-12-06T10:00:00Z\nday: 2026-12-06\n---\n\nsecret"
+        let personalURL = try writeOutside(paths, .personal, "2026-12-06.md", text)
+        let copyURL = try writeOutside(paths, .knowledge, "copy.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        var personal = try XCTUnwrap(try repo.all(in: .personal).first)
+        _ = try repo.all(in: .knowledge)
+        personal.body = "edited"
+        try repo.save(personal)
+        XCTAssertTrue(try String(contentsOf: personalURL, encoding: .utf8).contains("edited"))
+        XCTAssertTrue(try String(contentsOf: copyURL, encoding: .utf8).contains("secret"))
+    }
+
+    func testDuplicateIDInOneSpaceGetsOwnID() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\nid: 11111111-1111-1111-1111-111111111111\ncreated: 2026-12-06T10:00:00Z\n---\n\ntext"
+        _ = try writeOutside(paths, .knowledge, "idea.md", text)
+        _ = try writeOutside(paths, .knowledge, "idea copy.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        let notes = try repo.all(in: .knowledge)
+        XCTAssertEqual(Set(notes.map(\.id)).count, 2)
+        let again = try FileNoteRepository(paths: paths).all(in: .knowledge)
+        XCTAssertEqual(Set(notes.map(\.id)), Set(again.map(\.id)))
+    }
 }
