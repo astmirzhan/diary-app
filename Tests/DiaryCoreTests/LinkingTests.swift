@@ -314,4 +314,15 @@ final class LinkingTests: XCTestCase {
         let mention = try JSONDecoder().decode(UnresolvedMention.self, from: Data(json.utf8))
         XCTAssertNil(mention.kind)
     }
+    func testReapplyKeepsSuggestionIDs() {
+        let a = DiaryEntity(name: "Бекзат", kind: .person, aliases: ["Бека"])
+        let b = DiaryEntity(name: "Бекарыс", kind: .person, aliases: ["Бека"])
+        var graph = DiaryGraph(entities: [a, b])
+        Linker.apply([extracted("Бека"), extracted("Тайсон")], to: note, graph: &graph,
+                     decisions: Decisions(), policy: .suggestNew)
+        let first = graph
+        Linker.apply([extracted("Бека"), extracted("Тайсон")], to: note, graph: &graph,
+                     decisions: Decisions(), policy: .suggestNew)
+        XCTAssertEqual(graph, first)
+    }
 }

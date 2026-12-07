@@ -29,6 +29,44 @@ private struct BrokenModel: EntityExtractor {
     func extract(from text: String, space: Space) async throws -> [ExtractedEntity] { throw LoadFailed() }
 }
 
+/// A door tests open by hand. `enter()` blocks until `open()`.
+private actor Gate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var entered = 0
+
+    func enter() async {
+        entered += 1
+        if isOpen { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
+/// Stub extraction, but notes containing "медленно" wait at the gate first.
+private struct GatedExtractor: EntityExtractor {
+    let gate: Gate
+    func extract(from text: String, space: Space) async throws -> [ExtractedEntity] {
+        if text.contains("медленно") { await gate.enter() }
+        return try await StubExtractor().extract(from: text, space: space)
+    }
+}
+
+private func eventually(
+    _ condition: @escaping () async -> Bool, file: StaticString = #filePath, line: UInt = #line
+) async {
+    for _ in 0..<200 {
+        if await condition() { return }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTFail("condition not met in time", file: file, line: line)
+}
+
 final class ExtractionCoordinatorTests: XCTestCase {
     private var root: URL!
 
@@ -276,6 +314,164 @@ final class ExtractionCoordinatorTests: XCTestCase {
         await coordinator.sync([note], in: .knowledge)
         let fixed = await coordinator.graph(for: .knowledge)
         XCTAssertTrue(fixed.entities.contains { $0.name == "Тайсона" })
+    }
+}
+
+extension ExtractionCoordinatorTests {
+    private func names(_ coordinator: ExtractionCoordinator, note: Note) async -> Set<String> {
+        let graph = await coordinator.graph(for: note.space)
+        let ids = Set(graph.mentions.filter { $0.noteID == note.id }.map(\.entityID))
+        return Set(graph.entities.filter { ids.contains($0.id) }.map(\.name))
+    }
+
+    // I1: a note saved while a long sync runs is not treated as deleted.
+    func testSyncKeepsNotesSavedDuringIt() async throws {
+        let gate = Gate()
+        let coordinator = makeCoordinator(GatedExtractor(gate: gate))
+        let slow = Note(space: .knowledge, kind: .note, body: "Про Канело медленно")
+        let sync = Task { await coordinator.sync([slow], in: .knowledge) }
+        await eventually { await gate.entered == 1 }
+
+        let captured = Note(space: .knowledge, kind: .note, body: "Про Тайсона")
+        await coordinator.noteChanged(captured)
+        await eventually { await self.names(coordinator, note: captured) == ["Тайсона"] }
+
+        await gate.open()
+        await sync.value
+        let capturedNames = await names(coordinator, note: captured)
+        XCTAssertEqual(capturedNames, ["Тайсона"])
+        let index = ExtractionIndex(directory: SpacePaths(root: root).indexDirectory(for: .knowledge),
+                                    extractorVersion: "stub-1")
+        XCTAssertNotNil(index.cached(for: captured), "its sidecar is kept")
+        let slowNames = await names(coordinator, note: slow)
+        XCTAssertEqual(slowNames, ["Канело"])
+    }
+
+    // I1: a sync does not apply the old text of a note edited while it ran.
+    func testSyncDoesNotReapplyTextEditedDuringIt() async throws {
+        let gate = Gate()
+        let coordinator = makeCoordinator(GatedExtractor(gate: gate))
+        let slow = Note(space: .knowledge, kind: .note, body: "Про Канело медленно")
+        var edited = Note(space: .knowledge, kind: .note, body: "Про Мексику")
+        await coordinator.sync([edited], in: .knowledge)
+
+        let sync = Task { await coordinator.sync([slow, edited], in: .knowledge) }
+        await eventually { await gate.entered == 1 }
+        edited.body = "Про Тайсона"
+        await coordinator.noteChanged(edited)
+        await eventually { await self.names(coordinator, note: edited) == ["Тайсона"] }
+
+        await gate.open()
+        await sync.value
+        let editedNames = await names(coordinator, note: edited)
+        XCTAssertEqual(editedNames, ["Тайсона"])
+    }
+
+    // I1: a note deleted while a sync runs stays deleted.
+    func testSyncDoesNotRestoreNoteDeletedDuringIt() async throws {
+        let gate = Gate()
+        let coordinator = makeCoordinator(GatedExtractor(gate: gate))
+        let slow = Note(space: .knowledge, kind: .note, body: "Про Канело медленно")
+        let deleted = Note(space: .knowledge, kind: .note, body: "Про Тайсона")
+        await coordinator.sync([deleted], in: .knowledge)
+
+        let sync = Task { await coordinator.sync([slow, deleted], in: .knowledge) }
+        await eventually { await gate.entered == 1 }
+        await coordinator.noteDeleted(deleted)
+        await gate.open()
+        await sync.value
+        let deletedNames = await names(coordinator, note: deleted)
+        XCTAssertEqual(deletedNames, [])
+    }
+
+    // I2: at most one sync per space; requests during a sync run once after it.
+    func testSyncRequestsAreCoalesced() async throws {
+        let gate = Gate()
+        let loads = Counter()
+        let coordinator = makeCoordinator(GatedExtractor(gate: gate))
+        let slow = Note(space: .knowledge, kind: .note, body: "Про Канело медленно")
+        let load: @Sendable () async -> [Note]? = { loads.increment(); return [slow] }
+        await coordinator.requestSync(in: .knowledge, load: load)
+        await eventually { await gate.entered == 1 }
+        for _ in 0..<3 { await coordinator.requestSync(in: .knowledge, load: load) }
+        XCTAssertEqual(loads.value, 1)
+
+        await gate.open()
+        await coordinator.waitForIdle()
+        XCTAssertEqual(loads.value, 2)
+        let slowNames = await names(coordinator, note: slow)
+        XCTAssertEqual(slowNames, ["Канело"])
+    }
+
+    // I2: a sync that changes nothing does not rewrite graph.json.
+    func testSyncWithoutChangesDoesNotCommit() async throws {
+        let commits = Counter()
+        let coordinator = makeCoordinator(StubExtractor())
+        let note = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        await coordinator.sync([note], in: .knowledge)
+        await coordinator.setOnGraphChanged { _, _ in commits.increment() }
+        await coordinator.sync([note], in: .knowledge)
+        XCTAssertEqual(commits.value, 0)
+    }
+
+    // M1: resolving a suggestion links the note it is given, not an older in-app version.
+    func testResolveUsesTheGivenNote() async throws {
+        let coordinator = makeCoordinator(StubExtractor())
+        let bekzat = DiaryEntity(name: "Бекзат", kind: .person, aliases: ["Бека"])
+        let bekarys = DiaryEntity(name: "Бекарыс", kind: .person, aliases: ["Бека"])
+        await coordinator.seed(DiaryGraph(entities: [bekzat, bekarys]), for: .personal)
+        var note = Note(space: .personal, kind: .day, day: "2026-12-06", body: "Сегодня с Бека и Канело")
+        await coordinator.noteChanged(note)
+        await coordinator.waitForIdle()
+
+        note.body = "Сегодня с Бека"  // edited outside the app
+        await coordinator.sync([note], in: .personal)
+        let afterSync = await coordinator.graph(for: .personal)
+        let suggestion = try XCTUnwrap(afterSync.unresolvedMentions.first)
+        await coordinator.resolve(mentionID: suggestion.id, entityID: bekzat.id, note: note)
+
+        let linked = await names(coordinator, note: note)
+        XCTAssertEqual(linked, ["Бекзат"])
+    }
+
+    // M2: a superseded run does not overwrite the sidecar of the newer text.
+    func testSupersededRunDoesNotStoreItsResult() async throws {
+        let gate = Gate()
+        let coordinator = makeCoordinator(GatedExtractor(gate: gate))
+        var note = Note(space: .knowledge, kind: .note, body: "Про Канело медленно")
+        await coordinator.noteChanged(note)
+        await eventually { await gate.entered == 1 }
+        note.body = "Про Тайсона"
+        await coordinator.noteChanged(note)
+        await eventually { await self.names(coordinator, note: note) == ["Тайсона"] }
+
+        await gate.open()
+        await coordinator.waitForIdle()
+        try await Task.sleep(for: .milliseconds(50))
+        let index = ExtractionIndex(directory: SpacePaths(root: root).indexDirectory(for: .knowledge),
+                                    extractorVersion: "stub-1")
+        XCTAssertNotNil(index.cached(for: note))
+        let current = await names(coordinator, note: note)
+        XCTAssertEqual(current, ["Тайсона"])
+    }
+
+    // M3: waitForIdle also waits for a running sync.
+    func testWaitForIdleWaitsForSync() async throws {
+        let gate = Gate()
+        let coordinator = makeCoordinator(GatedExtractor(gate: gate))
+        let slow = Note(space: .knowledge, kind: .note, body: "Про Канело медленно")
+        let sync = Task { await coordinator.sync([slow], in: .knowledge) }
+        await eventually { await gate.entered == 1 }
+        let idle = Counter()
+        let waiter = Task { await coordinator.waitForIdle(); idle.increment() }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(idle.value, 0)
+        await gate.open()
+        await waiter.value
+        XCTAssertEqual(idle.value, 1)
+        let slowNames = await names(coordinator, note: slow)
+        XCTAssertEqual(slowNames, ["Канело"])
+        await sync.value
     }
 }
 

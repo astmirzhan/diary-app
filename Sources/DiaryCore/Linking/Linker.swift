@@ -17,7 +17,9 @@ public enum Linker {
         decisions: Decisions,
         policy: LinkPolicy = .createNew
     ) {
-        // 1. Forget everything this note said before.
+        // 1. Forget everything this note said before. Open suggestions keep their ids when
+        // asked again, so re-reading an unchanged note leaves the graph unchanged.
+        let previousSuggestions = graph.unresolvedMentions.filter { $0.entryID == note.id }
         graph.mentions.removeAll { $0.noteID == note.id }
         graph.unresolvedMentions.removeAll { $0.entryID == note.id }
         graph.relations.removeAll { $0.entryID == note.id }
@@ -55,12 +57,19 @@ public enum Linker {
                     $0.entryID == note.id && $0.name.lowercased() == name
                 }
                 if !alreadyAsked {
-                    graph.unresolvedMentions.append(UnresolvedMention(
+                    var suggestion = UnresolvedMention(
                         entryID: note.id,
                         name: item.name,
                         candidateEntityIDs: candidates.map { graph.entities[$0].id },
                         kind: item.kind
-                    ))
+                    )
+                    if let previous = previousSuggestions.first(where: {
+                        $0.name == suggestion.name && $0.candidateEntityIDs == suggestion.candidateEntityIDs
+                            && $0.kind == suggestion.kind
+                    }) {
+                        suggestion = previous
+                    }
+                    graph.unresolvedMentions.append(suggestion)
                 }
             }
         }

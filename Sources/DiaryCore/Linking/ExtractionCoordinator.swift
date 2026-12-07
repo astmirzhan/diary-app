@@ -2,6 +2,12 @@ import Foundation
 
 /// Runs extraction for changed notes (debounced per note), links the results into the
 /// graph of the note's space and keeps `graph.json` and `decisions.json` on disk.
+///
+/// The actor is reentrant: extraction awaits, and saves, deletions and syncs interleave.
+/// Two rules keep the graph right:
+/// - a debounced run applies only if it is still the newest run for its note;
+/// - a sync never touches a note with a scheduled or running run, or one saved or deleted
+///   after the sync started.
 public actor ExtractionCoordinator {
     private let paths: SpacePaths
     private var extractor: EntityExtractor
@@ -10,9 +16,20 @@ public actor ExtractionCoordinator {
     private var policy: LinkPolicy
 
     private var graphs: [Space: DiaryGraph] = [:]
-    private var pending: [UUID: Task<Void, Never>] = [:]
-    private var generations: [UUID: UUID] = [:]
+    /// Note id -> generation of its newest debounced run, while that run is scheduled or running.
+    private var pendingRuns: [UUID: UUID] = [:]
+    /// Note id -> the note that run will read. Cleared when the run completes.
     private var latest: [UUID: Note] = [:]
+    /// Every spawned task (debounced runs, sync loops) by token, so `waitForIdle` can await it.
+    private var tasks: [UUID: Task<Void, Never>] = [:]
+    /// Direct `sync`/`relink` calls in progress.
+    private var activeCalls = 0
+    /// Increases on every save or deletion; `changedAt` holds the value of a note's last one.
+    private var changeClock = 0
+    private var changedAt: [UUID: Int] = [:]
+    /// Spaces with a sync loop running, and the loader to run once it finishes.
+    private var syncing: Set<Space> = []
+    private var queuedSyncs: [Space: @Sendable () async -> [Note]?] = [:]
 
     /// Set when the extractor failed (e.g. the model did not load). Until `setExtractor` is
     /// called again, notes are read by `fallback` and new names are only suggested.
@@ -58,21 +75,22 @@ public actor ExtractionCoordinator {
 
     /// Schedules extraction for `note`; repeated calls within the debounce window run once.
     public func noteChanged(_ note: Note) {
-        latest[note.id] = note
-        pending[note.id]?.cancel()
+        touch(note.id)
+        if let previous = pendingRuns[note.id] { tasks[previous]?.cancel() }
         let generation = UUID()
-        generations[note.id] = generation
+        pendingRuns[note.id] = generation
+        latest[note.id] = note
         let delay = debounce
-        pending[note.id] = Task { [weak self] in
+        tasks[generation] = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.runPending(noteID: note.id, generation: generation)
+            if !Task.isCancelled { await self?.runPending(noteID: note.id, generation: generation) }
+            await self?.taskFinished(generation)
         }
     }
 
     public func noteDeleted(_ note: Note) {
-        pending.removeValue(forKey: note.id)?.cancel()
-        generations[note.id] = nil
+        touch(note.id)
+        if let previous = pendingRuns.removeValue(forKey: note.id) { tasks[previous]?.cancel() }
         latest[note.id] = nil
         var graph = graph(for: note.space)
         Linker.removeNote(note.id, graph: &graph, decisions: decisions(for: note.space))
@@ -82,33 +100,70 @@ public actor ExtractionCoordinator {
 
     /// Brings the graph of `space` in line with `notes`: links every note (cached
     /// extractions are reused) and drops notes that no longer exist, e.g. deleted in Finder.
+    /// Notes saved, deleted or scheduled for extraction while the sync runs are left alone.
     public func sync(_ notes: [Note], in space: Space) async {
+        activeCalls += 1
+        defer {
+            activeCalls -= 1
+            forgetChangesIfIdle()
+        }
+        let start = changeClock
+        let before = graph(for: space)
+        let knownBefore = Self.noteIDs(in: before)
         let notes = notes.filter { $0.space == space }
+
         var linked: [(Note, Extraction)] = []
-        for note in notes {
+        for note in notes where untouched(note.id, since: start) {
             if let extraction = await extraction(for: note) { linked.append((note, extraction)) }
         }
 
+        // Re-read after the awaits: runs and deletions may have changed the graph meanwhile.
         var graph = graph(for: space)
         let decisions = decisions(for: space)
-        for (note, extraction) in linked {
-            Linker.apply(extraction.entities, to: note, graph: &graph, decisions: decisions, policy: extraction.policy)
+        for (note, extraction) in linked where untouched(note.id, since: start) {
+            store(extraction, for: note)
+            Linker.apply(extraction.entities, to: note, graph: &graph,
+                         decisions: decisions, policy: extraction.policy)
         }
         let present = Set(notes.map(\.id))
-        let known = Set(graph.mentions.map(\.noteID))
-            .union(graph.unresolvedMentions.map(\.entryID))
-            .union(graph.relations.map(\.entryID))
-        for gone in known.subtracting(present) {
-            Linker.removeNote(gone, graph: &graph, decisions: decisions)
-            try? index(for: space).remove(noteID: gone)
+        let gone = knownBefore.subtracting(present).filter { untouched($0, since: start) }
+        for id in gone {
+            Linker.removeNote(id, graph: &graph, decisions: decisions)
+            try? index(for: space).remove(noteID: id)
         }
-        commit(graph, for: space)
+        if graph != self.graph(for: space) { commit(graph, for: space) }
     }
 
-    /// Waits until no extraction is scheduled or running.
+    /// Runs `sync` with the notes `load` returns, at most one at a time per space. A request
+    /// while a sync runs is kept (the newest one wins) and runs once after it. `load` runs
+    /// off the actor and off the main thread; nil skips the sync.
+    public func requestSync(in space: Space, load: @escaping @Sendable () async -> [Note]?) {
+        if syncing.contains(space) {
+            queuedSyncs[space] = load
+            return
+        }
+        syncing.insert(space)
+        let token = UUID()
+        tasks[token] = Task { [weak self] in
+            var next: (@Sendable () async -> [Note]?)? = load
+            while let current = next {
+                if let notes = await current() { await self?.sync(notes, in: space) }
+                next = await self?.nextQueuedSync(for: space)
+            }
+            await self?.taskFinished(token)
+        }
+    }
+
+    /// Waits until no extraction, sync or relink is scheduled or running.
     public func waitForIdle() async {
-        while let task = pending.values.first {
-            await task.value
+        while true {
+            if let task = tasks.values.first {
+                await task.value
+            } else if activeCalls > 0 {
+                try? await Task.sleep(for: .milliseconds(5))
+            } else {
+                return
+            }
         }
     }
 
@@ -175,58 +230,109 @@ public actor ExtractionCoordinator {
     // MARK: - Private
 
     private func runPending(noteID: UUID, generation: UUID) async {
-        guard generations[noteID] == generation, let note = latest[noteID] else { return }
+        guard pendingRuns[noteID] == generation, let note = latest[noteID] else { return }
         let extraction = await extraction(for: note)
-        // A newer edit arrived while extracting: its own run will link the newer text.
-        guard generations[noteID] == generation else { return }
-        pending[noteID] = nil
-        generations[noteID] = nil
+        // A newer edit arrived while extracting: its own run links (and caches) the newer text.
+        guard pendingRuns[noteID] == generation else { return }
+        pendingRuns[noteID] = nil
+        latest[noteID] = nil
+        forgetChangesIfIdle()
         guard let extraction else { return }
+        store(extraction, for: note)
         var graph = graph(for: note.space)
         Linker.apply(extraction.entities, to: note, graph: &graph,
                      decisions: decisions(for: note.space), policy: extraction.policy)
         commit(graph, for: note.space)
     }
 
+    /// Re-links `note` after a decision changed.
     private func relink(_ note: Note) async {
-        let current = latest[note.id] ?? note
-        guard let extraction = await extraction(for: current) else { return }
-        var graph = graph(for: current.space)
-        Linker.apply(extraction.entities, to: current, graph: &graph,
-                     decisions: decisions(for: current.space), policy: extraction.policy)
-        commit(graph, for: current.space)
+        activeCalls += 1
+        defer { activeCalls -= 1 }
+        let start = changeClock
+        guard let extraction = await extraction(for: note), untouched(note.id, since: start) else { return }
+        store(extraction, for: note)
+        var graph = graph(for: note.space)
+        Linker.apply(extraction.entities, to: note, graph: &graph,
+                     decisions: decisions(for: note.space), policy: extraction.policy)
+        commit(graph, for: note.space)
+    }
+
+    private func nextQueuedSync(for space: Space) -> (@Sendable () async -> [Note]?)? {
+        if let next = queuedSyncs.removeValue(forKey: space) { return next }
+        syncing.remove(space)
+        forgetChangesIfIdle()
+        return nil
+    }
+
+    private func taskFinished(_ token: UUID) {
+        tasks[token] = nil
+    }
+
+    private func touch(_ noteID: UUID) {
+        changeClock += 1
+        changedAt[noteID] = changeClock
+    }
+
+    /// True when the note has no scheduled or running run and was not saved or deleted after `start`.
+    private func untouched(_ noteID: UUID, since start: Int) -> Bool {
+        pendingRuns[noteID] == nil && (changedAt[noteID] ?? 0) <= start
+    }
+
+    /// Change marks only matter to syncs in progress; drop them when none runs.
+    private func forgetChangesIfIdle() {
+        if activeCalls == 0, syncing.isEmpty { changedAt.removeAll() }
+    }
+
+    private static func noteIDs(in graph: DiaryGraph) -> Set<UUID> {
+        Set(graph.mentions.map(\.noteID))
+            .union(graph.unresolvedMentions.map(\.entryID))
+            .union(graph.relations.map(\.entryID))
     }
 
     /// Result of reading a note: the entities and how new names are linked.
     private struct Extraction {
         var entities: [ExtractedEntity]
         var policy: LinkPolicy
+        /// Extractor version to cache a fresh result under; nil for cached or fallback results.
+        var cacheVersion: String?
     }
 
-    /// Cached entities for the note's current body, or a fresh extraction (stored in the
-    /// cache). Nil if the output was unreadable or the run was cancelled: nothing changes.
+    /// Cached entities for the note's current body, or a fresh extraction. Nil if the output
+    /// was unreadable or the run was cancelled: nothing changes and nothing is cached.
     private func extraction(for note: Note) async -> Extraction? {
-        let index = index(for: note.space)
-        if let cached = index.cached(for: note) { return Extraction(entities: cached, policy: policy) }
+        if let cached = index(for: note.space).cached(for: note) {
+            return Extraction(entities: cached, policy: policy, cacheVersion: nil)
+        }
         if !extractorFailed {
+            let version = extractorVersion
+            let policy = policy
             do {
                 let extracted = try await extractor.extract(from: note.body, space: note.space)
-                try? index.store(extracted, for: note)
-                return Extraction(entities: extracted, policy: policy)
+                return Extraction(entities: extracted, policy: policy, cacheVersion: version)
             } catch ExtractionError.unreadableOutput {
                 return nil
             } catch is CancellationError {
                 return nil
             } catch {
                 if Task.isCancelled { return nil }
-                extractorFailed = true
-                onExtractorFailed?()
+                if !extractorFailed {
+                    extractorFailed = true
+                    onExtractorFailed?()
+                }
             }
         }
         // The model does not work: exact matches only, new names as suggestions, nothing cached.
-        guard let fallbackEntities = try? await fallback.extract(from: note.body, space: note.space)
+        guard let entities = try? await fallback.extract(from: note.body, space: note.space)
         else { return nil }
-        return Extraction(entities: fallbackEntities, policy: .suggestNew)
+        return Extraction(entities: entities, policy: .suggestNew, cacheVersion: nil)
+    }
+
+    /// Caches a fresh result. Called only when the result is applied.
+    private func store(_ extraction: Extraction, for note: Note) {
+        guard let version = extraction.cacheVersion else { return }
+        try? ExtractionIndex(directory: paths.indexDirectory(for: note.space), extractorVersion: version)
+            .store(extraction.entities, for: note)
     }
 
     private func index(for space: Space) -> ExtractionIndex {
