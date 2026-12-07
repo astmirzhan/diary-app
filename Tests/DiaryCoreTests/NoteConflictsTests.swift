@@ -162,4 +162,63 @@ final class NoteConflictsTests: XCTestCase {
         XCTAssertEqual(disk.id, appeared.id)
         XCTAssertEqual(disk.body, "From iCloud.")
     }
+    // MARK: - Re-review N1, N2
+
+    /// Autosaves the way the editor does: base is the tracker's last saved value.
+    private func autosave(_ draft: Note, base: inout Note, in repo: NoteRepository) throws -> Note {
+        let saved = try NoteConflicts.save(draft, base: base, in: repo)
+        base = NoteConflicts.sameContent(saved, draft) ? draft : saved
+        return saved
+    }
+
+    func testReturnPauseTypeDoesNotDuplicate() throws {
+        let repo = FileNoteRepository(paths: paths)
+        var base = try repo.day("2026-12-07")
+        var draft = base
+        draft.body = "Morning run."
+        _ = try autosave(draft, base: &base, in: repo)
+        draft.body = "Morning run.\n"          // Return, pause: autosave
+        _ = try autosave(draft, base: &base, in: repo)
+        draft.body = "Morning run.\nSecond line"  // type
+        let saved = try autosave(draft, base: &base, in: repo)
+        XCTAssertEqual(saved.body, "Morning run.\nSecond line")
+        XCTAssertEqual(try body(of: "2026-12-07"), "Morning run.\nSecond line")
+    }
+
+    func testEditAfterTrailingBlankLinesDoesNotDuplicateKnowledge() throws {
+        let repo = FileNoteRepository(paths: paths)
+        var base = Note(space: .knowledge, kind: .note)
+        var draft = base
+        draft.body = "Idea one\n\n"
+        _ = try autosave(draft, base: &base, in: repo)
+        draft.body = "Idea one, refined"
+        let saved = try autosave(draft, base: &base, in: repo)
+        XCTAssertEqual(saved.body, "Idea one, refined")
+        XCTAssertEqual(try repo.all(in: .knowledge).first?.body, "Idea one, refined")
+    }
+
+    func testActivationDoesNotReloadAnEditorEndingInANewline() throws {
+        let repo = FileNoteRepository(paths: paths)
+        var base = try repo.day("2026-12-07")
+        var draft = base
+        draft.body = "\nMorning run.\n"
+        _ = try autosave(draft, base: &base, in: repo)
+        XCTAssertEqual(try NoteConflicts.diskVersion(of: base, in: repo), base)
+    }
+
+    func testEmptyDayFileThatAppearedDoesNotBlockSaving() throws {
+        let repo = FileNoteRepository(paths: paths)
+        let fresh = try repo.day("2026-12-07")
+        let other = FileNoteRepository(paths: paths)
+        let appeared = try other.day("2026-12-07")
+        try other.save(appeared)  // an empty day file, e.g. Obsidian Daily Notes without a template
+
+        XCTAssertEqual(try NoteConflicts.diskVersion(of: fresh, in: repo).id, appeared.id)
+        var draft = fresh
+        draft.body = "Typed here."
+        let saved = try NoteConflicts.save(draft, base: fresh, in: repo)
+        XCTAssertEqual(saved.id, appeared.id)
+        XCTAssertEqual(saved.body, "Typed here.")
+        XCTAssertEqual(try body(of: "2026-12-07"), "Typed here.")
+    }
 }

@@ -40,10 +40,17 @@ public enum NoteConflicts {
         return disk
     }
 
-    /// True when both notes have the same id and stored content (`created` is ignored).
+    /// True when both notes have the same id and would be stored the same way (`created` is
+    /// ignored; bodies are compared in their stored form, see `storedBody`).
     public static func sameContent(_ a: Note, _ b: Note) -> Bool {
-        a.id == b.id && a.body == b.body && a.weight == b.weight && a.mood == b.mood
+        a.id == b.id && storedBody(a) == storedBody(b) && a.weight == b.weight && a.mood == b.mood
             && a.extraFrontMatter == b.extraFrontMatter
+    }
+
+    /// The body as it reads back after a save: `NoteMarkdown` drops leading and trailing
+    /// newlines, so "Morning run.\n" in the editor is stored as "Morning run.".
+    public static func storedBody(_ note: Note) -> String {
+        NoteMarkdown.decode(NoteMarkdown.encode(note), space: note.space, kind: note.kind)?.body ?? note.body
     }
 
     /// The note's file as stored now, or nil when it has none yet.
@@ -51,9 +58,13 @@ public enum NoteConflicts {
         if base.kind == .day, let day = base.day {
             let stored = try repository.day(day)
             if stored.id != base.id {
-                // Another id: a day file that appeared meanwhile, or no file (a fresh, empty note).
-                let empty = stored.body.isEmpty && stored.weight == nil && stored.mood == nil
-                return empty ? nil : stored
+                // Another id: a day file that appeared meanwhile (even an empty one), or no file
+                // at all, in which case `day` made a fresh note that cannot be reloaded.
+                do {
+                    return try repository.reload(stored)
+                } catch NoteStorageError.unreadable {
+                    return nil
+                }
             }
         }
         do {
@@ -65,9 +76,10 @@ public enum NoteConflicts {
 
     static func merge(draft: Note, base: Note, disk: Note) -> Note {
         var result = disk
-        if disk.body == base.body {
+        let baseBody = storedBody(base)
+        if storedBody(disk) == baseBody {
             result.body = draft.body
-        } else if draft.body != base.body {
+        } else if storedBody(draft) != baseBody {
             let onDisk = Set(paragraphs(disk.body))
             let before = Set(paragraphs(base.body))
             let typed = paragraphs(draft.body).filter { !before.contains($0) && !onDisk.contains($0) }
