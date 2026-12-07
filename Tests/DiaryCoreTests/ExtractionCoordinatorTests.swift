@@ -157,4 +157,19 @@ final class ExtractionCoordinatorTests: XCTestCase {
         XCTAssertTrue(graph.mentions.contains { $0.entityID == created.id && $0.noteID == note.id })
         XCTAssertTrue(graph.unresolvedMentions.isEmpty)
     }
+
+    func testSwitchingExtractorReExtractsCachedNotes() async throws {
+        let first = CountingExtractor()
+        let second = CountingExtractor()
+        let coordinator = makeCoordinator(first)
+        let note = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        await coordinator.sync([note], in: .knowledge)
+        await coordinator.setExtractor(second, version: "model-1")
+        await coordinator.sync([note], in: .knowledge)
+
+        let firstCalls = await first.calls
+        let secondCalls = await second.calls
+        XCTAssertEqual(firstCalls, 1)
+        XCTAssertEqual(secondCalls, 1)
+    }
 }

@@ -3,6 +3,7 @@ import DiaryCore
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var modelController: ModelController
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,6 +26,9 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+            ModelStatusView(controller: modelController)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
         }
     }
 

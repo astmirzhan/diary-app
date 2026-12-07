@@ -1,17 +1,20 @@
 import SwiftUI
+import DiaryAI
 import DiaryCore
 
 @main
 struct DiaryApp: App {
     @StateObject private var model: AppModel
+    @StateObject private var modelController: ModelController
     private let capture: QuickCapturePanel
     private let hotKey: HotKey
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
-        let model = AppComposition.makeModel()
+        let (model, modelController) = AppComposition.make()
         _model = StateObject(wrappedValue: model)
+        _modelController = StateObject(wrappedValue: modelController)
         // Registered at launch so ⌥⌘N works before any window appears.
         let capture = QuickCapturePanel(model: model)
         self.capture = capture
@@ -24,6 +27,7 @@ struct DiaryApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(modelController)
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 980, height: 640)
@@ -40,13 +44,18 @@ struct DiaryApp: App {
 /// Builds the real storage, migration and extraction stack.
 @MainActor
 enum AppComposition {
-    static func makeModel() -> AppModel {
+    static func make() -> (AppModel, ModelController) {
         let paths = SpacePaths(root: storageRoot())
         migrateLegacyEntries(into: paths)
-        let coordinator = ExtractionCoordinator(paths: paths, extractor: StubExtractor())
+        let downloader = ModelDownloader()
+        let (extractor, version) = ModelController.initialExtractor(downloader)
+        let coordinator = ExtractionCoordinator(paths: paths, extractor: extractor, extractorVersion: version)
         let model = AppModel(repository: FileNoteRepository(paths: paths), coordinator: coordinator)
         model.graphView = { _ in AnyView(GraphScreen()) }
-        return model
+        let controller = ModelController(downloader: downloader, coordinator: coordinator) { [weak model] in
+            model?.refreshFromDisk()
+        }
+        return (model, controller)
     }
 
     /// `DIARY_ROOT` overrides the storage folder (development and manual checks).

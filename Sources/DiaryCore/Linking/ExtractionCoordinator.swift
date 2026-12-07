@@ -4,9 +4,9 @@ import Foundation
 /// graph of the note's space and keeps `graph.json` and `decisions.json` on disk.
 public actor ExtractionCoordinator {
     private let paths: SpacePaths
-    private let extractor: EntityExtractor
+    private var extractor: EntityExtractor
     private let debounce: Duration
-    private let extractorVersion: String
+    private var extractorVersion: String
 
     private var graphs: [Space: DiaryGraph] = [:]
     private var pending: [UUID: Task<Void, Never>] = [:]
@@ -29,6 +29,13 @@ public actor ExtractionCoordinator {
 
     public func setOnGraphChanged(_ handler: (@Sendable (Space, DiaryGraph) -> Void)?) {
         onGraphChanged = handler
+    }
+
+    /// Switches extraction (e.g. stub → on-device model). Cached results of another
+    /// version are ignored, so the next sync re-extracts every note.
+    public func setExtractor(_ extractor: EntityExtractor, version: String) {
+        self.extractor = extractor
+        extractorVersion = version
     }
 
     // MARK: - Notes
