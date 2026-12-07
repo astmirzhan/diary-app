@@ -11,6 +11,19 @@ private actor CountingExtractor: EntityExtractor {
     private func increment() { calls += 1 }
 }
 
+/// Returns a fixed result per call; `nil` throws `ExtractionError.unreadableOutput`.
+private actor ScriptedExtractor: EntityExtractor {
+    private var script: [[ExtractedEntity]?]
+    private(set) var calls = 0
+    init(_ script: [[ExtractedEntity]?]) { self.script = script }
+    func extract(from text: String, space: Space) async throws -> [ExtractedEntity] {
+        calls += 1
+        let next = script.isEmpty ? [] : script.removeFirst()
+        guard let next else { throw ExtractionError.unreadableOutput }
+        return next
+    }
+}
+
 final class ExtractionCoordinatorTests: XCTestCase {
     private var root: URL!
 
@@ -207,5 +220,28 @@ final class ExtractionCoordinatorTests: XCTestCase {
         let graph = await coordinator.graph(for: .knowledge)
         XCTAssertEqual(graph.entities.map(\.name), ["Канело"])
         XCTAssertTrue(graph.unresolvedMentions.isEmpty)
+    }
+    func testUnreadableOutputKeepsMentionsAndIsRetried() async throws {
+        let canelo = ExtractedEntity(name: "Канело", surface: "Канело", kind: .person, paragraph: 0)
+        let first = ScriptedExtractor([[canelo]])
+        let coordinator = makeCoordinator(first)
+        let note = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        await coordinator.sync([note], in: .knowledge)
+
+        let unreadable = ScriptedExtractor([nil, [canelo]])
+        await coordinator.setExtractor(unreadable, version: "model-1")
+        await coordinator.sync([note], in: .knowledge)
+        var graph = await coordinator.graph(for: .knowledge)
+        XCTAssertEqual(graph.entities.map(\.name), ["Канело"], "old mentions stay")
+        let index = ExtractionIndex(directory: SpacePaths(root: root).indexDirectory(for: .knowledge),
+                                    extractorVersion: "model-1")
+        XCTAssertNil(index.cached(for: note), "unreadable output is not cached")
+
+        await coordinator.sync([note], in: .knowledge)
+        let calls = await unreadable.calls
+        XCTAssertEqual(calls, 2, "the note is retried on the next sync")
+        graph = await coordinator.graph(for: .knowledge)
+        XCTAssertEqual(graph.mentions.count, 1)
+        XCTAssertEqual(index.cached(for: note), [canelo])
     }
 }

@@ -11,11 +11,24 @@ import Tokenizers
 public struct MLXExtractor: EntityExtractor {
     /// Winner of the on-device benchmark (docs/spike/2026-12-model-bench-report.md).
     public static let defaultModelID = "mlx-community/gemma-2-9b-it-4bit"
-    /// Bump when the model or prompts change so cached extractions are redone.
-    public static let version = "gemma-2-9b-it-4bit/1"
+    /// Cache version of the default model: model name plus a hash of both shipped prompts,
+    /// so a model or prompt change re-extracts every note.
+    public static let version = MLXExtractor.version(modelID: defaultModelID)
+
+    /// Cache version for `modelID` with the shipped prompts.
+    public static func version(modelID: String) -> String {
+        MLXExtractor.modelVersion(modelID: modelID, prompts: [prompt(for: .personal), prompt(for: .knowledge)])
+    }
+
+    private static func modelVersion(modelID: String, prompts: [String]) -> String {
+        let model = modelID.split(separator: "/").last.map(String.init) ?? modelID
+        return ExtractionPrompt.version(model: model, prompts: prompts)
+    }
 
     private let engine: MLXEngine
     private let personalPrompt: String
+    /// Cache version of this instance (its model and prompts).
+    public let version: String
     private let knowledgePrompt: String
 
     /// - Parameters:
@@ -36,14 +49,19 @@ public struct MLXExtractor: EntityExtractor {
             onProgress: onProgress
         )
         self.personalPrompt = personalPrompt
+        self.version = Self.modelVersion(modelID: modelID, prompts: [personalPrompt, knowledgePrompt])
         self.knowledgePrompt = knowledgePrompt
     }
 
     public func extract(from text: String, space: DiaryCore.Space) async throws -> [ExtractedEntity] {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         let prompt = space == .personal ? personalPrompt : knowledgePrompt
-        let output = try await engine.respond(instructions: prompt, text: text)
-        return Self.parse(output)
+        let output = try await engine.respond(to: ExtractionPrompt.userTurn(prompt: prompt, note: text))
+        // Truncated or prose output must not be cached as "no entities".
+        guard let entities = ExtractionOutputParser.parseStrict(output) else {
+            throw ExtractionError.unreadableOutput
+        }
+        return entities
     }
 
     /// Model output → entities; invalid JSON gives `[]`, unknown kinds are dropped.
@@ -51,12 +69,14 @@ public struct MLXExtractor: EntityExtractor {
         ExtractionOutputParser.parse(json)
     }
 
-    /// Prompt shipped with the app for a space.
+    /// Prompt shipped with the app for a space. A missing prompt is a broken build: without it
+    /// the model gets no instructions and every note silently loses its links.
     public static func prompt(for space: DiaryCore.Space) -> String {
         let name = space == .personal ? "prompt_personal" : "prompt_knowledge"
         guard let url = Bundle.module.url(forResource: name, withExtension: "md"),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return "" }
+              let text = try? String(contentsOf: url, encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { fatalError("Missing extraction prompt resource \(name).md") }
         return text
     }
 }
@@ -84,23 +104,16 @@ actor MLXEngine {
         self.onProgress = onProgress
     }
 
-    func respond(instructions: String, text: String) async throws -> String {
+    /// One user turn, no system message: Gemma's template drops system messages silently.
+    /// No retry: a failure (including cancellation) is reported to the caller.
+    func respond(to userTurn: String) async throws -> String {
         unloadTask?.cancel()
         defer { scheduleUnload() }
         let model = try await loadedContainer()
-        let parameters = GenerateParameters(maxTokens: 700, temperature: 0)
+        let parameters = GenerateParameters(maxTokens: 1500, temperature: 0)
         let context: [String: any Sendable] = ["enable_thinking": false]
-        do {
-            let session = ChatSession(
-                model, instructions: instructions,
-                generateParameters: parameters, additionalContext: context
-            )
-            return try await session.respond(to: text)
-        } catch {
-            // Some chat templates (Gemma) have no system role: fold the prompt into the user turn.
-            let session = ChatSession(model, generateParameters: parameters, additionalContext: context)
-            return try await session.respond(to: instructions + "\n\nNote:\n" + text)
-        }
+        let session = ChatSession(model, generateParameters: parameters, additionalContext: context)
+        return try await session.respond(to: userTurn)
     }
 
     private func loadedContainer() async throws -> ModelContainer {

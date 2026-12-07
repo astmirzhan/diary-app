@@ -28,7 +28,8 @@ final class ModelController: ObservableObject {
     /// Stub output is only suggested, never linked as new entities.
     static func initialExtractor(_ downloader: ModelDownloader) -> (EntityExtractor, String, LinkPolicy) {
         guard downloader.isDownloaded else { return (StubExtractor(), "stub-1", .suggestNew) }
-        return (MLXExtractor(modelDirectory: downloader.directory, modelID: downloader.modelID), MLXExtractor.version, .createNew)
+        let model = MLXExtractor(modelDirectory: downloader.directory, modelID: downloader.modelID)
+        return (model, model.version, .createNew)
     }
 
     func download() {
@@ -42,7 +43,7 @@ final class ModelController: ObservableObject {
                     }
                 }
                 let model = MLXExtractor(modelDirectory: downloader.directory, modelID: downloader.modelID)
-                await coordinator.setExtractor(model, version: MLXExtractor.version, policy: .createNew)
+                await coordinator.setExtractor(model, version: model.version, policy: .createNew)
                 state = .ready
                 resync()
             } catch {

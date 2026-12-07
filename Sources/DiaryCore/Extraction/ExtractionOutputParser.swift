@@ -2,7 +2,7 @@ import Foundation
 
 /// Turns raw model output into entities. Accepts the JSON object
 /// `{"entities":[{"name","surface","kind","paragraph"}]}`, also when it is wrapped in
-/// prose, code fences or preceded by a `<think>` block. Anything unreadable gives `[]`.
+/// prose, code fences or preceded by a `<think>` block.
 public enum ExtractionOutputParser {
     private struct Output: Decodable {
         let entities: [Item]
@@ -15,7 +15,13 @@ public enum ExtractionOutputParser {
         let paragraph: Int?
     }
 
+    /// Anything unreadable gives `[]`. Use `parseStrict` to tell "no entities" from "unreadable".
     public static func parse(_ text: String) -> [ExtractedEntity] {
+        parseStrict(text) ?? []
+    }
+
+    /// `[]` for valid output without entities, nil for unreadable or truncated output.
+    public static func parseStrict(_ text: String) -> [ExtractedEntity]? {
         let text = withoutThinking(text)
         let items: [Item]
         if let json = balanced(in: text, open: "{", close: "}"),
@@ -26,7 +32,7 @@ public enum ExtractionOutputParser {
             // Some models drop the wrapper and return the bare list.
             items = array
         } else {
-            return []
+            return nil
         }
 
         return items.compactMap { item in
