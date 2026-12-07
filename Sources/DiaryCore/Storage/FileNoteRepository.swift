@@ -9,6 +9,8 @@ public enum NoteStorageError: Error, Equatable {
     case notDownloaded(URL)
     /// A file exists at the target path and was never loaded by this repository.
     case wouldOverwrite(URL)
+    /// The file's bytes differ from what this repository last loaded or saved for that note.
+    case changedOnDisk(URL)
 }
 
 /// Stores notes as Markdown files: Personal `days/YYYY-MM-DD.md`, Knowledge `notes/<uuid>.md`.
@@ -23,6 +25,8 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     /// Id this instance settled on for each file, and the first in-memory date shown for notes
     /// whose `created:` cannot be parsed (so they do not jump around after a save).
     private var knownIDs: [URL: UUID] = [:]
+    /// SHA-256 of the bytes last loaded (first time) or saved/reloaded for each note.
+    private var contentHashes: [NoteKey: String] = [:]
     private var createdCache: [NoteKey: Date] = [:]
 
     private struct NoteKey: Hashable {
@@ -125,8 +129,38 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         try fileManager.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        try Data(NoteMarkdown.encode(note).utf8).write(to: url, options: .atomic)
+        let key = NoteKey(space: note.space, id: note.id)
+        if let stored = lock.withLock({ contentHashes[key] }), fileManager.fileExists(atPath: url.path) {
+            guard let current = try? Data(contentsOf: url) else { throw NoteStorageError.unreadable(url) }
+            if Self.hash(current) != stored { throw NoteStorageError.changedOnDisk(url) }
+        }
+        let data = Data(NoteMarkdown.encode(note).utf8)
+        try data.write(to: url, options: .atomic)
         remember(note, url)
+        lock.withLock { contentHashes[key] = Self.hash(data) }
+    }
+
+    /// Re-reads the note's file from disk (same id) and takes the disk content as the new baseline
+    /// for `changedOnDisk`.
+    public func reload(_ note: Note) throws -> Note {
+        let key = NoteKey(space: note.space, id: note.id)
+        let url = Self.norm(targetURL(for: note))
+        guard try exists(url) else { throw NoteStorageError.unreadable(url) }
+        guard var item = read(url, space: note.space) else { throw NoteStorageError.unreadable(url) }
+        if item.note.id != note.id {
+            // Duplicate-id resolution may have given this file another id; keep the caller's identity.
+            if let resolved = try resolveAll(in: note.space, writeBack: false).first(where: { $0.url == url }) {
+                item = resolved
+            }
+            item.note = item.note.withID(note.id)
+        }
+        finish(&item, writeBack: false, advanceHash: true)
+        lock.withLock { contentHashes[key] = item.hash }
+        return item.note
+    }
+
+    private static func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     public func delete(_ note: Note) throws {
@@ -136,6 +170,7 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         }
         lock.lock()
         knownURLs[NoteKey(space: note.space, id: note.id)] = nil
+        contentHashes[NoteKey(space: note.space, id: note.id)] = nil
         lock.unlock()
     }
 
@@ -190,6 +225,7 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         var fullyParsed: Bool
         var dayDerived: Bool
         var idReplaced = false
+        var hash = ""
     }
 
     /// Reads and decodes one file without writing. A file without a usable id gets an id derived
@@ -218,13 +254,13 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
         return Loaded(
             url: Self.norm(url), note: note, fileCreated: fileCreated, idStored: decoded.idStored,
             hadFrontMatter: decoded.hadFrontMatter, fullyParsed: decoded.fullyParsed,
-            dayDerived: dayDerived
+            dayDerived: dayDerived, hash: Self.hash(data)
         )
     }
 
     /// Remembers the file and, only when its front matter was fully understood and an id or day
     /// had to be added, writes it back once.
-    private func finish(_ item: inout Loaded, writeBack: Bool) {
+    private func finish(_ item: inout Loaded, writeBack: Bool, advanceHash: Bool = false) {
         let key = NoteKey(space: item.note.space, id: item.note.id)
         lock.withLock {
             if item.note.extraFrontMatter["created"] != nil {
@@ -232,7 +268,10 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
             }
         }
         remember(item.note, item.url)
-        lock.withLock { knownIDs[item.url] = item.note.id }
+        lock.withLock {
+            knownIDs[item.url] = item.note.id
+            if advanceHash || contentHashes[key] == nil { contentHashes[key] = item.hash }
+        }
         if writeBack { writeBackIfNeeded(item) }
     }
 
