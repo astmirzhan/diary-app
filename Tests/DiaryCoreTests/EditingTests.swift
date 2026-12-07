@@ -41,5 +41,6 @@ final class EditingTests: XCTestCase {
         XCTAssertTrue(tracker.isChanged("b"))
         tracker.markSaved("b")
         XCTAssertFalse(tracker.isChanged("b"))
+        XCTAssertEqual(tracker.savedValue, "b")
     }
 }

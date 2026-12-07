@@ -6,6 +6,9 @@ public struct ChangeTracker<Value: Equatable> {
 
     public init(saved: Value) { self.saved = saved }
 
+    /// The last saved value (an editor's base for conflict checks).
+    public var savedValue: Value { saved }
+
     /// True when `value` differs from the last saved one.
     public func isChanged(_ value: Value) -> Bool { value != saved }
 

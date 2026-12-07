@@ -7,6 +7,8 @@ public protocol NoteRepository: AnyObject {
     func day(_ date: String) throws -> Note
     func save(_ note: Note) throws
     func delete(_ note: Note) throws
+    /// Re-reads the note's stored version (same id).
+    func reload(_ note: Note) throws -> Note
 }
 
 /// Repository kept in memory, for UI previews and tests.
@@ -38,5 +40,10 @@ public final class InMemoryNoteRepository: NoteRepository {
 
     public func delete(_ note: Note) throws {
         notes[note.id] = nil
+    }
+
+    public func reload(_ note: Note) throws -> Note {
+        guard let stored = notes[note.id] else { throw NoteStorageError.unreadable(URL(fileURLWithPath: "/")) }
+        return stored
     }
 }
