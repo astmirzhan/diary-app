@@ -24,17 +24,17 @@ public struct ModelDownloader: Sendable {
             .appendingPathComponent("DiaryApp-Models", isDirectory: true)
     }
 
-    /// True when weights for `modelID` are already on disk.
-    public var isDownloaded: Bool {
-        let folder = "models--" + modelID.replacingOccurrences(of: "/", with: "--")
-        let root = directory.appendingPathComponent(folder, isDirectory: true)
-        guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else {
-            return false
-        }
-        return files.contains { ($0 as? URL)?.pathExtension == "safetensors" }
+    /// True when the snapshot is complete: every weight file, `tokenizer.json` and `config.json`.
+    /// An interrupted download is not "downloaded".
+    public var isDownloaded: Bool { snapshotDirectory != nil }
+
+    /// The complete local snapshot the model is loaded from, without any network access.
+    public var snapshotDirectory: URL? {
+        ModelSnapshot.completeDirectory(cacheRoot: directory, modelID: modelID)
     }
 
     /// Downloads the weights, tokenizer and config. `progress` gets 0...1.
+    /// Throws when the snapshot is still incomplete afterwards.
     public func download(progress: @escaping @Sendable (Double) -> Void) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let hub = HubClient(cache: HubCache(cacheDirectory: directory))
@@ -46,5 +46,11 @@ public struct ModelDownloader: Sendable {
             useLatest: false,
             progressHandler: { progress($0.fractionCompleted) }
         )
+        guard isDownloaded else { throw ModelError.incomplete }
     }
+}
+
+public enum ModelError: Error, Equatable {
+    /// Some weight, tokenizer or config file is missing from the local snapshot.
+    case incomplete
 }

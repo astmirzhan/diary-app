@@ -24,6 +24,11 @@ private actor ScriptedExtractor: EntityExtractor {
     }
 }
 
+private struct BrokenModel: EntityExtractor {
+    struct LoadFailed: Error {}
+    func extract(from text: String, space: Space) async throws -> [ExtractedEntity] { throw LoadFailed() }
+}
+
 final class ExtractionCoordinatorTests: XCTestCase {
     private var root: URL!
 
@@ -244,4 +249,39 @@ final class ExtractionCoordinatorTests: XCTestCase {
         XCTAssertEqual(graph.mentions.count, 1)
         XCTAssertEqual(index.cached(for: note), [canelo])
     }
+    func testModelFailureFallsBackToSuggestionsAndReports() async throws {
+        let coordinator = makeCoordinator(BrokenModel())
+        let failures = Counter()
+        await coordinator.setOnExtractorFailed { failures.increment() }
+        let canelo = DiaryEntity(name: "Канело", kind: .person)
+        await coordinator.seed(DiaryGraph(entities: [canelo], mentions: [
+            Mention(entityID: canelo.id, noteID: UUID(), paragraph: 0)
+        ]), for: .knowledge)
+        let note = Note(space: .knowledge, kind: .note, body: "Про Канело и Тайсона")
+        await coordinator.noteChanged(note)
+        await coordinator.waitForIdle()
+
+        let graph = await coordinator.graph(for: .knowledge)
+        XCTAssertTrue(graph.mentions.contains { $0.entityID == canelo.id && $0.noteID == note.id },
+                      "exact matches still link")
+        XCTAssertEqual(graph.unresolvedMentions.map(\.name), ["Тайсона"], "new names are only suggested")
+        XCTAssertFalse(graph.entities.contains { $0.name == "Тайсона" })
+        XCTAssertGreaterThanOrEqual(failures.value, 1)
+        let index = ExtractionIndex(directory: SpacePaths(root: root).indexDirectory(for: .knowledge),
+                                    extractorVersion: "stub-1")
+        XCTAssertNil(index.cached(for: note), "fallback results are not cached under the model version")
+
+        // A working model again (Retry) creates entities silently.
+        await coordinator.setExtractor(StubExtractor(), version: "model-2", policy: .createNew)
+        await coordinator.sync([note], in: .knowledge)
+        let fixed = await coordinator.graph(for: .knowledge)
+        XCTAssertTrue(fixed.entities.contains { $0.name == "Тайсона" })
+    }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func increment() { lock.withLock { count += 1 } }
 }

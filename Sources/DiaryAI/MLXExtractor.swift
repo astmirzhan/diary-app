@@ -1,6 +1,5 @@
 import Foundation
 import DiaryCore
-import HuggingFace
 import MLXHuggingFace
 import MLXLLM
 import MLXLMCommon
@@ -39,14 +38,12 @@ public struct MLXExtractor: EntityExtractor {
         modelID: String = MLXExtractor.defaultModelID,
         personalPrompt: String = MLXExtractor.prompt(for: .personal),
         knowledgePrompt: String = MLXExtractor.prompt(for: .knowledge),
-        idleTimeout: Duration = .seconds(300),
-        onProgress: (@Sendable (Double) -> Void)? = nil
+        idleTimeout: Duration = .seconds(300)
     ) {
         self.engine = MLXEngine(
             modelID: modelID,
             cacheDirectory: modelDirectory,
-            idleTimeout: idleTimeout,
-            onProgress: onProgress
+            idleTimeout: idleTimeout
         )
         self.personalPrompt = personalPrompt
         self.version = Self.modelVersion(modelID: modelID, prompts: [personalPrompt, knowledgePrompt])
@@ -86,7 +83,6 @@ actor MLXEngine {
     private let modelID: String
     private let cacheDirectory: URL
     private let idleTimeout: Duration
-    private let onProgress: (@Sendable (Double) -> Void)?
 
     private var container: ModelContainer?
     private var loading: Task<ModelContainer, Error>?
@@ -95,13 +91,11 @@ actor MLXEngine {
     init(
         modelID: String,
         cacheDirectory: URL,
-        idleTimeout: Duration,
-        onProgress: (@Sendable (Double) -> Void)?
+        idleTimeout: Duration
     ) {
         self.modelID = modelID
         self.cacheDirectory = cacheDirectory
         self.idleTimeout = idleTimeout
-        self.onProgress = onProgress
     }
 
     /// One user turn, no system message: Gemma's template drops system messages silently.
@@ -119,14 +113,12 @@ actor MLXEngine {
     private func loadedContainer() async throws -> ModelContainer {
         if let container { return container }
         if let loading { return try await loading.value }
-        let task = Task { [modelID, cacheDirectory, onProgress] in
-            try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
-            let hub = HubClient(cache: HubCache(cacheDirectory: cacheDirectory))
+        let task = Task { [modelID, cacheDirectory] in
+            // Local snapshot only: loading never touches the network or fetches new weights.
+            guard let snapshot = ModelSnapshot.completeDirectory(cacheRoot: cacheDirectory, modelID: modelID)
+            else { throw ModelError.incomplete }
             return try await LLMModelFactory.shared.loadContainer(
-                from: #hubDownloader(hub),
-                using: #huggingFaceTokenizerLoader(),
-                configuration: ModelConfiguration(id: modelID),
-                progressHandler: { progress in onProgress?(progress.fractionCompleted) }
+                from: snapshot, using: #huggingFaceTokenizerLoader()
             )
         }
         loading = task

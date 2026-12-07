@@ -14,7 +14,13 @@ public actor ExtractionCoordinator {
     private var generations: [UUID: UUID] = [:]
     private var latest: [UUID: Note] = [:]
 
+    /// Set when the extractor failed (e.g. the model did not load). Until `setExtractor` is
+    /// called again, notes are read by `fallback` and new names are only suggested.
+    private var extractorFailed = false
+    private let fallback: EntityExtractor = StubExtractor()
+
     public private(set) var onGraphChanged: (@Sendable (Space, DiaryGraph) -> Void)?
+    public private(set) var onExtractorFailed: (@Sendable () -> Void)?
 
     public init(
         paths: SpacePaths,
@@ -34,12 +40,18 @@ public actor ExtractionCoordinator {
         onGraphChanged = handler
     }
 
+    /// Called once per failure of the extractor (not for unreadable output or cancellation).
+    public func setOnExtractorFailed(_ handler: (@Sendable () -> Void)?) {
+        onExtractorFailed = handler
+    }
+
     /// Switches extraction (e.g. stub → on-device model). Cached results of another
     /// version are ignored, so the next sync re-extracts every note.
     public func setExtractor(_ extractor: EntityExtractor, version: String, policy: LinkPolicy = .createNew) {
         self.extractor = extractor
         extractorVersion = version
         self.policy = policy
+        extractorFailed = false
     }
 
     // MARK: - Notes
@@ -72,15 +84,15 @@ public actor ExtractionCoordinator {
     /// extractions are reused) and drops notes that no longer exist, e.g. deleted in Finder.
     public func sync(_ notes: [Note], in space: Space) async {
         let notes = notes.filter { $0.space == space }
-        var linked: [(Note, [ExtractedEntity])] = []
+        var linked: [(Note, Extraction)] = []
         for note in notes {
-            if let entities = await entities(for: note) { linked.append((note, entities)) }
+            if let extraction = await extraction(for: note) { linked.append((note, extraction)) }
         }
 
         var graph = graph(for: space)
         let decisions = decisions(for: space)
-        for (note, entities) in linked {
-            Linker.apply(entities, to: note, graph: &graph, decisions: decisions, policy: policy)
+        for (note, extraction) in linked {
+            Linker.apply(extraction.entities, to: note, graph: &graph, decisions: decisions, policy: extraction.policy)
         }
         let present = Set(notes.map(\.id))
         let known = Set(graph.mentions.map(\.noteID))
@@ -164,34 +176,57 @@ public actor ExtractionCoordinator {
 
     private func runPending(noteID: UUID, generation: UUID) async {
         guard generations[noteID] == generation, let note = latest[noteID] else { return }
-        let entities = await entities(for: note)
+        let extraction = await extraction(for: note)
         // A newer edit arrived while extracting: its own run will link the newer text.
         guard generations[noteID] == generation else { return }
         pending[noteID] = nil
         generations[noteID] = nil
-        guard let entities else { return }
+        guard let extraction else { return }
         var graph = graph(for: note.space)
-        Linker.apply(entities, to: note, graph: &graph, decisions: decisions(for: note.space), policy: policy)
+        Linker.apply(extraction.entities, to: note, graph: &graph,
+                     decisions: decisions(for: note.space), policy: extraction.policy)
         commit(graph, for: note.space)
     }
 
     private func relink(_ note: Note) async {
         let current = latest[note.id] ?? note
-        guard let entities = await entities(for: current) else { return }
+        guard let extraction = await extraction(for: current) else { return }
         var graph = graph(for: current.space)
-        Linker.apply(entities, to: current, graph: &graph, decisions: decisions(for: current.space), policy: policy)
+        Linker.apply(extraction.entities, to: current, graph: &graph,
+                     decisions: decisions(for: current.space), policy: extraction.policy)
         commit(graph, for: current.space)
     }
 
-    /// Cached entities for the note's current body, or a fresh extraction. Nil if extraction failed.
-    private func entities(for note: Note) async -> [ExtractedEntity]? {
+    /// Result of reading a note: the entities and how new names are linked.
+    private struct Extraction {
+        var entities: [ExtractedEntity]
+        var policy: LinkPolicy
+    }
+
+    /// Cached entities for the note's current body, or a fresh extraction (stored in the
+    /// cache). Nil if the output was unreadable or the run was cancelled: nothing changes.
+    private func extraction(for note: Note) async -> Extraction? {
         let index = index(for: note.space)
-        if let cached = index.cached(for: note) { return cached }
-        guard let extracted = try? await extractor.extract(from: note.body, space: note.space) else {
-            return nil
+        if let cached = index.cached(for: note) { return Extraction(entities: cached, policy: policy) }
+        if !extractorFailed {
+            do {
+                let extracted = try await extractor.extract(from: note.body, space: note.space)
+                try? index.store(extracted, for: note)
+                return Extraction(entities: extracted, policy: policy)
+            } catch ExtractionError.unreadableOutput {
+                return nil
+            } catch is CancellationError {
+                return nil
+            } catch {
+                if Task.isCancelled { return nil }
+                extractorFailed = true
+                onExtractorFailed?()
+            }
         }
-        try? index.store(extracted, for: note)
-        return extracted
+        // The model does not work: exact matches only, new names as suggestions, nothing cached.
+        guard let fallbackEntities = try? await fallback.extract(from: note.body, space: note.space)
+        else { return nil }
+        return Extraction(entities: fallbackEntities, policy: .suggestNew)
     }
 
     private func index(for space: Space) -> ExtractionIndex {
