@@ -34,7 +34,9 @@ public enum NoteMarkdown {
             default: break
             }
             let raw = extras[key] ?? ""
-            if raw.isEmpty {
+            if key.hasPrefix("#raw-") {
+                lines.append(raw)
+            } else if raw.isEmpty {
                 lines.append("\(key):")
             } else if raw.hasPrefix("\n") {
                 lines.append("\(key):" + raw)
@@ -81,9 +83,16 @@ public enum NoteMarkdown {
         struct Entry { var key: String; var inline: String; var continuation: [String] }
         var entries: [Entry] = []
         var fullyParsed = true
+        // Column-0 comments and lines before the first key are kept raw (`#raw-NNNN` extras) and
+        // written back before the other keys.
+        var rawLines: [String: String] = [:]
         for line in lines[1..<end] {
+            if line.hasPrefix("#") {
+                rawLines[String(format: "#raw-%04d", rawLines.count)] = line
+                continue
+            }
             let continues = line.isEmpty || line.first == " " || line.first == "\t"
-                || line.hasPrefix("- ") || line == "-" || line.hasPrefix("#")
+                || line.hasPrefix("- ") || line == "-"
             if !continues, let colon = line.firstIndex(of: ":") {
                 let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
                 if !key.isEmpty {
@@ -95,7 +104,10 @@ public enum NoteMarkdown {
                 }
             }
             if entries.isEmpty {
-                if !line.isEmpty { fullyParsed = false }
+                if !line.isEmpty {
+                    rawLines[String(format: "#raw-%04d", rawLines.count)] = line
+                    fullyParsed = false
+                }
             } else {
                 entries[entries.count - 1].continuation.append(line)
             }
@@ -104,6 +116,7 @@ public enum NoteMarkdown {
         var fields: [String: String] = [:]
         var extras: [String: String] = [:]
         var rawByKey: [String: String] = [:]
+        extras.merge(rawLines) { $1 }
         for var entry in entries {
             while entry.continuation.last?.isEmpty == true { entry.continuation.removeLast() }
             let raw = ([entry.inline] + entry.continuation).joined(separator: "\n")
