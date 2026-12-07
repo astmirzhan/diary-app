@@ -35,6 +35,9 @@ struct DiaryApp: App {
         MenuBarExtra("Diary", systemImage: "book") {
             Button("Quick note") { capture.show() }
                 .keyboardShortcut("n", modifiers: [.option, .command])
+            if !hotKey.isRegistered {
+                Text("⌥⌘N is taken")
+            }
             Divider()
             Button("Quit") { NSApplication.shared.terminate(nil) }
         }
@@ -55,7 +58,7 @@ enum AppComposition {
         let model = AppModel(repository: FileNoteRepository(paths: paths), coordinator: coordinator)
         model.graphView = { _ in AnyView(GraphScreen()) }
         let controller = ModelController(downloader: downloader, coordinator: coordinator) { [weak model] in
-            model?.refreshFromDisk()
+            model?.refreshFromDisk(force: true)
         }
         return (model, controller)
     }

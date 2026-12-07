@@ -28,6 +28,7 @@ final class QuickCapturePanel {
     private let model: AppModel
     private var panel: NSPanel?
     private var textView: CaptureTextView?
+    private var errorLabel: NSTextField?
 
     init(model: AppModel) { self.model = model }
 
@@ -35,10 +36,10 @@ final class QuickCapturePanel {
         if panel?.isVisible == true { close() } else { show() }
     }
 
+    /// Text left from a failed save is kept.
     func show() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        textView?.string = ""
         NSApp.activate(ignoringOtherApps: true)
         panel.center()
         panel.makeKeyAndOrderFront(nil)
@@ -47,12 +48,33 @@ final class QuickCapturePanel {
 
     func close() { panel?.orderOut(nil) }
 
+    /// Esc: discards the text and closes.
+    func cancel() {
+        reset()
+        close()
+    }
+
     /// Saves a new Knowledge note; blank text is ignored. Never waits for extraction.
+    /// If saving fails, the panel stays open with the text and a short error.
     func submit() {
         let text = (textView?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            cancel()
+            return
+        }
+        let note = Note(space: .knowledge, kind: .note, body: text)
+        guard model.save(note, base: note, showErrors: false) != nil else {
+            errorLabel?.stringValue = "Not saved. Try again."
+            errorLabel?.isHidden = false
+            return
+        }
+        reset()
         close()
-        guard !text.isEmpty else { return }
-        model.noteChanged(Note(space: .knowledge, kind: .note, body: text))
+    }
+
+    private func reset() {
+        textView?.string = ""
+        errorLabel?.isHidden = true
     }
 
     private func makePanel() -> NSPanel {
@@ -75,7 +97,7 @@ final class QuickCapturePanel {
         tv.isVerticallyResizable = true
         tv.autoresizingMask = [.width]
         tv.onSubmit = { [weak self] in self?.submit() }
-        tv.onCancel = { [weak self] in self?.close() }
+        tv.onCancel = { [weak self] in self?.cancel() }
         textView = tv
 
         let scroll = NSScrollView()
@@ -88,7 +110,18 @@ final class QuickCapturePanel {
         effect.state = .active
         scroll.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(scroll)
+
+        let error = NSTextField(labelWithString: "")
+        error.font = .systemFont(ofSize: 11)
+        error.textColor = .systemRed
+        error.isHidden = true
+        error.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(error)
+        errorLabel = error
+
         NSLayoutConstraint.activate([
+            error.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -18),
+            error.topAnchor.constraint(equalTo: effect.topAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
             scroll.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
             scroll.topAnchor.constraint(equalTo: effect.topAnchor, constant: 28),

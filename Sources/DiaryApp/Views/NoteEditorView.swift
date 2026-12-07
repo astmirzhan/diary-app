@@ -1,7 +1,9 @@
 import SwiftUI
 import DiaryCore
 
-/// Plain text editor with autosave one second after typing stops.
+/// Plain text editor with autosave one second after typing stops. Text written to the same file
+/// elsewhere is never overwritten: a save merges it, and on app activation an editor without
+/// unsaved changes shows the stored version.
 struct NoteEditorView: View {
     @EnvironmentObject var model: AppModel
     @State private var draft: Note
@@ -33,6 +35,7 @@ struct NoteEditorView: View {
         }
         .onChange(of: weightText) { _, text in draft.weight = WeightInput.apply(text, current: draft.weight) }
         .onChange(of: draft) { _, _ in scheduleSave() }
+        .onChange(of: model.diskCheck) { _, _ in reloadIfUnchanged() }
         .onDisappear { flush() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in flush() }
     }
@@ -75,6 +78,20 @@ struct NoteEditorView: View {
     private func saveIfChanged() {
         saveTask = nil
         guard tracker.isChanged(draft) else { return }
-        if model.noteChanged(draft) { tracker.markSaved(draft) }
+        guard let saved = model.save(draft, base: tracker.savedValue) else { return }
+        tracker.markSaved(saved)
+        if saved != draft { show(saved) }
+    }
+
+    /// With unsaved changes nothing happens here: the next save merges instead.
+    private func reloadIfUnchanged() {
+        guard !tracker.isChanged(draft), let disk = model.diskVersion(of: draft) else { return }
+        tracker = ChangeTracker(saved: disk)
+        show(disk)
+    }
+
+    private func show(_ note: Note) {
+        draft = note
+        weightText = WeightInput.format(note.weight)
     }
 }

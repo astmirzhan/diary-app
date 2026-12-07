@@ -21,8 +21,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var todayKey = AppModel.todayKey()
     /// Changes when the Today editor must reload its note from storage.
     @Published private(set) var todayToken = UUID()
-    private var cachedToday: Note?
+    /// The note for `todayKey`; loaded by `loadToday()`, never during a view update.
+    @Published private(set) var todayNote: Note?
+    /// Changes on app activation: open editors without unsaved changes re-read their note.
+    @Published private(set) var diskCheck = UUID()
     private var observers: [NSObjectProtocol] = []
+    /// Activation syncs run at most once per 10 s.
+    private var activationLimiter = RateLimiter(interval: 10)
+    /// Saved notes go to the coordinator in save order, one at a time.
+    private var savedNotes: AsyncStream<Note>.Continuation?
 
     /// Task 7 sets this; called after a note is saved.
     var onNoteSaved: ((Note) -> Void)?
@@ -51,33 +58,57 @@ final class AppModel: ObservableObject {
     }
 
     private func connect(_ coordinator: ExtractionCoordinator) {
+        // One serial stream per direction, so an older save or graph never arrives last.
+        let (saves, saveInput) = AsyncStream.makeStream(of: Note.self)
+        savedNotes = saveInput
         Task {
-            await coordinator.setOnGraphChanged { space, graph in
-                Task { @MainActor [weak self] in self?.graphs[space] = graph }
-            }
+            for await note in saves { await coordinator.noteChanged(note) }
+        }
+        let (updates, updateInput) = AsyncStream.makeStream(of: (Space, DiaryGraph).self)
+        Task { @MainActor [weak self] in
+            for await (space, graph) in updates { self?.graphs[space] = graph }
+        }
+        Task {
+            await coordinator.setOnGraphChanged { space, graph in updateInput.yield((space, graph)) }
             for space in Space.allCases {
                 let graph = await coordinator.graph(for: space)
                 graphs[space] = graph
             }
+            // Shares the limiter with the launch activation, so launch syncs once.
             refreshFromDisk()
         }
     }
 
-    /// Picks up notes changed or deleted outside the app (Obsidian, Finder, iCloud).
-    func refreshFromDisk() {
-        reload()
-        guard let coordinator else { return }
-        for space in Space.allCases {
-            guard let notes = try? repository.all(in: space) else { continue }
-            Task { await coordinator.sync(notes, in: space) }
+    /// Picks up notes changed or deleted outside the app (Obsidian, Finder, iCloud). Open editors
+    /// re-read their note; the notes are read off the main thread and synced at most once per
+    /// space at a time, and not more than once per 10 s unless `force`.
+    func refreshFromDisk(force: Bool = false) {
+        diskCheck = UUID()
+        guard force || activationLimiter.allow() else { return }
+        guard let coordinator else {
+            reload()
+            return
         }
+        let store = RepositoryBox(repository: repository)
+        for space in Space.allCases {
+            let load: @Sendable () async -> [Note]? = { [weak self] in
+                let notes = try? store.repository.all(in: space)
+                if let notes { await self?.notesLoaded(notes, in: space) }
+                return notes
+            }
+            Task { await coordinator.requestSync(in: space, load: load) }
+        }
+    }
+
+    private func notesLoaded(_ loaded: [Note], in space: Space) {
+        if space == self.space { notes = loaded }
     }
 
     private func dayChanged() {
         let key = Self.todayKey()
         guard key != todayKey else { return }
         todayKey = key
-        cachedToday = nil
+        todayNote = nil
         todayToken = UUID()
     }
 
@@ -94,19 +125,19 @@ final class AppModel: ObservableObject {
         return f.string(from: date)
     }
 
-    /// The note for `todayKey`, loaded once per day and reload.
-    func today() -> Note {
-        if let cachedToday, cachedToday.day == todayKey { return cachedToday }
+    /// Loads the note for `todayKey` once per day. Call from `onAppear`, not from a view body.
+    func loadToday() {
+        if let todayNote, todayNote.day == todayKey { return }
         do {
-            let note = try repository.day(todayKey)
-            cachedToday = note
-            return note
-        } catch NoteStorageError.notDownloaded {
-            errorMessage = "Today is still downloading from iCloud"
+            todayNote = try repository.day(todayKey)
         } catch {
-            errorMessage = "Could not open today"
+            let message = (error as? NoteStorageError).map {
+                if case .notDownloaded = $0 { return "Today is still downloading from iCloud" }
+                return "Could not open today"
+            } ?? "Could not open today"
+            todayNote = Note(space: .personal, kind: .day, day: todayKey)
+            Task { @MainActor [weak self] in self?.errorMessage = message }
         }
-        return Note(space: .personal, kind: .day, day: todayKey)
     }
 
     func startNewNote() {
@@ -116,63 +147,59 @@ final class AppModel: ObservableObject {
 
     func newNote() -> Note { Note(space: .knowledge, kind: .note) }
 
-    /// Returns false only when saving failed.
-    @discardableResult
-    func noteChanged(_ note: Note) -> Bool {
-        let known = note.space == space ? notes : ((try? repository.all(in: note.space)) ?? [])
-        let exists = known.contains { $0.id == note.id }
-        if !exists, note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           note.weight == nil, note.mood == nil { return true }
+    /// Saves `draft`, whose editor last loaded or saved `base`, and returns the note now stored:
+    /// the draft, or a merge when the file changed elsewhere (see `NoteConflicts`).
+    /// Nil when saving failed; the error is shown in the main window when `showErrors`.
+    func save(_ draft: Note, base: Note, showErrors: Bool = true) -> Note? {
+        let isBlank = draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && draft.weight == nil && draft.mood == nil
+        if isBlank, base.body.isEmpty, base.weight == nil, base.mood == nil { return draft }
         do {
-            try repository.save(note)
-            if note.kind == .day, note.day == todayKey { cachedToday = note }
-            saved(note)
-            return true
-        } catch NoteStorageError.wouldOverwrite where note.kind == .day {
-            // The day file appeared after Today was opened (iCloud, another window):
-            // merge what was typed into it instead of overwriting it.
-            return mergeIntoExistingDay(note)
+            let saved = try NoteConflicts.save(draft, base: base, in: repository)
+            didSave(saved)
+            return saved
         } catch {
-            errorMessage = "Could not save"
-            return false
+            if showErrors {
+                if case NoteStorageError.notDownloaded = error {
+                    errorMessage = "Still downloading from iCloud"
+                } else {
+                    errorMessage = "Could not save"
+                }
+            }
+            return nil
         }
     }
 
-    private func mergeIntoExistingDay(_ note: Note) -> Bool {
-        guard let day = note.day, var existing = try? repository.day(day) else {
-            errorMessage = "Could not save"
-            return false
-        }
-        let typed = note.body.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !typed.isEmpty, !existing.body.contains(typed) {
-            existing.body = existing.body.isEmpty ? typed : existing.body + "\n\n" + typed
-        }
-        existing.weight = note.weight ?? existing.weight
-        existing.mood = note.mood ?? existing.mood
-        do {
-            try repository.save(existing)
-        } catch {
-            errorMessage = "Could not save"
-            return false
-        }
-        if day == todayKey {
-            cachedToday = existing
-            todayToken = UUID()
-        }
-        saved(existing)
-        return true
+    /// The stored version of a note an editor shows without unsaved changes (on activation).
+    func diskVersion(of note: Note) -> Note? {
+        guard let disk = try? NoteConflicts.diskVersion(of: note, in: repository),
+              !NoteConflicts.sameContent(disk, note) else { return nil }
+        didLoad(disk)
+        return disk
     }
 
-    private func saved(_ note: Note) {
-        reload()
+    private func didSave(_ note: Note) {
+        didLoad(note)
         onNoteSaved?(note)
-        if let coordinator { Task { await coordinator.noteChanged(note) } }
+        savedNotes?.yield(note)
+    }
+
+    /// Keeps Today and the list in step with a note just saved or re-read, without a folder read.
+    private func didLoad(_ note: Note) {
+        if note.kind == .day, note.day == todayKey { todayNote = note }
+        guard note.space == space else { return }
+        if let index = notes.firstIndex(where: { $0.id == note.id }) {
+            notes[index] = note
+        } else {
+            notes.append(note)
+            notes.sort { $0.created > $1.created }
+        }
     }
 
     /// The note a suggestion or mention belongs to.
     func note(id: UUID, in space: Space) -> Note? {
         if let note = notes.first(where: { $0.id == id }) { return note }
-        if cachedToday?.id == id { return cachedToday }
+        if todayNote?.id == id { return todayNote }
         return (try? repository.all(in: space))?.first { $0.id == id }
     }
 
@@ -232,4 +259,9 @@ final class AppModel: ObservableObject {
         ]
         return AppModel(repository: InMemoryNoteRepository(notes: notes), graphs: [.personal: DiaryGraph(), .knowledge: DiaryGraph()])
     }
+}
+
+/// Lets the notes be read off the main thread. `FileNoteRepository` guards its state with a lock.
+private struct RepositoryBox: @unchecked Sendable {
+    let repository: NoteRepository
 }
