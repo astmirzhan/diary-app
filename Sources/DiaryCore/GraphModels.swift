@@ -59,17 +59,21 @@ public struct UnresolvedMention: Identifiable, Codable, Equatable, Sendable {
     public let entryID: UUID
     public var name: String
     public var candidateEntityIDs: [UUID]
+    /// Kind the extractor gave; used when the user picks "New". Older files have none.
+    public var kind: EntityKind?
 
     public init(
         id: UUID = UUID(),
         entryID: UUID,
         name: String,
-        candidateEntityIDs: [UUID] = []
+        candidateEntityIDs: [UUID] = [],
+        kind: EntityKind? = nil
     ) {
         self.id = id
         self.entryID = entryID
         self.name = name
         self.candidateEntityIDs = candidateEntityIDs
+        self.kind = kind
     }
 }
 

@@ -257,4 +257,61 @@ final class LinkingTests: XCTestCase {
         }
         XCTAssertThrowsError(try DecisionStore(url: url).save(Decisions()))
     }
+    // MARK: - Link policies (I6) and cross-kind matching (M10)
+
+    func testExactNameMatchesAcrossKinds() {
+        let ayeka = DiaryEntity(name: "Ayeka", kind: .topic)
+        var graph = DiaryGraph(entities: [ayeka])
+        Linker.apply([extracted("Ayeka", kind: .project)], to: note, graph: &graph, decisions: Decisions())
+        XCTAssertEqual(graph.entities.map(\.id), [ayeka.id])
+        XCTAssertEqual(graph.mentions.map(\.entityID), [ayeka.id])
+    }
+
+    func testSameNameInSeveralKindsBecomesSuggestion() {
+        let topic = DiaryEntity(name: "Ayeka", kind: .topic)
+        let project = DiaryEntity(name: "Ayeka", kind: .project)
+        var graph = DiaryGraph(entities: [topic, project])
+        Linker.apply([extracted("Ayeka", kind: .project)], to: note, graph: &graph, decisions: Decisions())
+        XCTAssertTrue(graph.mentions.isEmpty)
+        XCTAssertEqual(graph.unresolvedMentions.count, 1)
+        XCTAssertEqual(Set(graph.unresolvedMentions.first?.candidateEntityIDs ?? []), [topic.id, project.id])
+    }
+
+    func testSuggestNewPolicyTurnsUnknownNameIntoSuggestion() {
+        var graph = DiaryGraph()
+        Linker.apply([extracted("Бекой")], to: note, graph: &graph, decisions: Decisions(), policy: .suggestNew)
+        XCTAssertTrue(graph.entities.isEmpty)
+        XCTAssertTrue(graph.mentions.isEmpty)
+        XCTAssertEqual(graph.unresolvedMentions.count, 1)
+        XCTAssertEqual(graph.unresolvedMentions.first?.name, "Бекой")
+        XCTAssertEqual(graph.unresolvedMentions.first?.candidateEntityIDs, [])
+        XCTAssertEqual(graph.unresolvedMentions.first?.kind, .person)
+    }
+
+    func testSuggestNewPolicyStillLinksExactAndAliasMatches() {
+        let beka = DiaryEntity(name: "Бека", kind: .person, aliases: ["Бекой"])
+        let mexico = DiaryEntity(name: "Мексика", kind: .place)
+        var graph = DiaryGraph(entities: [beka, mexico])
+        var decisions = Decisions()
+        decisions.resolve("Мексике", to: mexico.id)
+        Linker.apply(
+            [extracted("Бекой"), extracted("Мексике", kind: .concept)],
+            to: note, graph: &graph, decisions: decisions, policy: .suggestNew
+        )
+        XCTAssertEqual(Set(graph.mentions.map(\.entityID)), [beka.id, mexico.id])
+        XCTAssertTrue(graph.unresolvedMentions.isEmpty)
+    }
+
+    func testSuggestNewPolicyDoesNotRepeatSuggestion() {
+        var graph = DiaryGraph()
+        Linker.apply([extracted("Бекой"), extracted("бекой", paragraph: 1)],
+                     to: note, graph: &graph, decisions: Decisions(), policy: .suggestNew)
+        XCTAssertEqual(graph.unresolvedMentions.count, 1)
+    }
+
+    func testSuggestionsWithoutKindStillDecode() throws {
+        let json = #"{"id":"\#(UUID().uuidString)","entryID":"\#(UUID().uuidString)","name":"x","candidateEntityIDs":[]}"#
+        let mention = try JSONDecoder().decode(UnresolvedMention.self, from: Data(json.utf8))
+        XCTAssertNil(mention.kind)
+    }
 }

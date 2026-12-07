@@ -48,8 +48,10 @@ enum AppComposition {
         let paths = SpacePaths(root: storageRoot())
         migrateLegacyEntries(into: paths)
         let downloader = ModelDownloader()
-        let (extractor, version) = ModelController.initialExtractor(downloader)
-        let coordinator = ExtractionCoordinator(paths: paths, extractor: extractor, extractorVersion: version)
+        let (extractor, version, policy) = ModelController.initialExtractor(downloader)
+        let coordinator = ExtractionCoordinator(
+            paths: paths, extractor: extractor, extractorVersion: version, policy: policy
+        )
         let model = AppModel(repository: FileNoteRepository(paths: paths), coordinator: coordinator)
         model.graphView = { _ in AnyView(GraphScreen()) }
         let controller = ModelController(downloader: downloader, coordinator: coordinator) { [weak model] in

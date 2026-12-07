@@ -1,12 +1,21 @@
 import Foundation
 
+/// What happens to a name that matches no entity.
+public enum LinkPolicy: Sendable {
+    /// Create the entity and link it silently (on-device model).
+    case createNew
+    /// Ask first: the name becomes a suggestion without candidates (no model, stub output).
+    case suggestNew
+}
+
 /// Turns extraction results into graph mentions. Pure functions over `DiaryGraph`.
 public enum Linker {
     public static func apply(
         _ extracted: [ExtractedEntity],
         to note: Note,
         graph: inout DiaryGraph,
-        decisions: Decisions
+        decisions: Decisions,
+        policy: LinkPolicy = .createNew
     ) {
         // 1. Forget everything this note said before.
         graph.mentions.removeAll { $0.noteID == note.id }
@@ -27,20 +36,21 @@ public enum Linker {
                 continue
             }
 
-            // 4. Exact name or alias match within the same kind.
+            // 4. Exact name or alias match, whatever the kind: models confuse kinds
+            // ("Ayeka" topic vs project), and a second same-name node is worse than a link.
             let candidates = graph.entities.indices.filter { index in
                 let entity = graph.entities[index]
-                guard entity.kind == item.kind else { return false }
                 let known = ([entity.name] + entity.aliases).map { $0.lowercased() }
                 return known.contains(name) || known.contains(surface)
             }
-            switch candidates.count {
-            case 0:
+            switch (candidates.count, policy) {
+            case (0, .createNew):
                 graph.entities.append(DiaryEntity(name: item.name, kind: item.kind))
                 link(entityAt: graph.entities.count - 1, item: item, note: note, graph: &graph)
-            case 1:
+            case (1, _):
                 link(entityAt: candidates[0], item: item, note: note, graph: &graph)
             default:
+                // Several candidates, or a new name under `.suggestNew`: ask the user.
                 let alreadyAsked = graph.unresolvedMentions.contains {
                     $0.entryID == note.id && $0.name.lowercased() == name
                 }
@@ -48,7 +58,8 @@ public enum Linker {
                     graph.unresolvedMentions.append(UnresolvedMention(
                         entryID: note.id,
                         name: item.name,
-                        candidateEntityIDs: candidates.map { graph.entities[$0].id }
+                        candidateEntityIDs: candidates.map { graph.entities[$0].id },
+                        kind: item.kind
                     ))
                 }
             }

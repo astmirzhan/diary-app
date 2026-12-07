@@ -172,4 +172,40 @@ final class ExtractionCoordinatorTests: XCTestCase {
         XCTAssertEqual(firstCalls, 1)
         XCTAssertEqual(secondCalls, 1)
     }
+    func testSuggestNewPolicyLinksNothingNewUntilTheUserAsks() async throws {
+        let coordinator = ExtractionCoordinator(
+            paths: SpacePaths(root: root), extractor: StubExtractor(),
+            debounce: .milliseconds(30), policy: .suggestNew
+        )
+        let note = Note(space: .personal, kind: .day, day: "2026-12-06", body: "Сегодня видел Беку")
+        await coordinator.noteChanged(note)
+        await coordinator.waitForIdle()
+
+        let pending = await coordinator.graph(for: .personal)
+        XCTAssertTrue(pending.entities.isEmpty)
+        let suggestion = try XCTUnwrap(pending.unresolvedMentions.first)
+        XCTAssertEqual(suggestion.name, "Беку")
+
+        await coordinator.resolve(mentionID: suggestion.id, entityID: nil, note: note)
+        let graph = await coordinator.graph(for: .personal)
+        let created = try XCTUnwrap(graph.entities.first { $0.name == "Беку" })
+        XCTAssertEqual(created.kind, .person)
+        XCTAssertTrue(graph.mentions.contains { $0.entityID == created.id && $0.noteID == note.id })
+        XCTAssertTrue(graph.unresolvedMentions.isEmpty)
+    }
+
+    func testSwitchingToTheModelCreatesEntitiesSilently() async throws {
+        let coordinator = ExtractionCoordinator(
+            paths: SpacePaths(root: root), extractor: StubExtractor(),
+            debounce: .milliseconds(30), policy: .suggestNew
+        )
+        let note = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        await coordinator.sync([note], in: .knowledge)
+        await coordinator.setExtractor(StubExtractor(), version: "model-1", policy: .createNew)
+        await coordinator.sync([note], in: .knowledge)
+
+        let graph = await coordinator.graph(for: .knowledge)
+        XCTAssertEqual(graph.entities.map(\.name), ["Канело"])
+        XCTAssertTrue(graph.unresolvedMentions.isEmpty)
+    }
 }

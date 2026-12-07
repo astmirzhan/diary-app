@@ -25,9 +25,10 @@ final class ModelController: ObservableObject {
     }
 
     /// The extractor to start with: the model when its weights are on disk, else the stub.
-    static func initialExtractor(_ downloader: ModelDownloader) -> (EntityExtractor, String) {
-        guard downloader.isDownloaded else { return (StubExtractor(), "stub-1") }
-        return (MLXExtractor(modelDirectory: downloader.directory, modelID: downloader.modelID), MLXExtractor.version)
+    /// Stub output is only suggested, never linked as new entities.
+    static func initialExtractor(_ downloader: ModelDownloader) -> (EntityExtractor, String, LinkPolicy) {
+        guard downloader.isDownloaded else { return (StubExtractor(), "stub-1", .suggestNew) }
+        return (MLXExtractor(modelDirectory: downloader.directory, modelID: downloader.modelID), MLXExtractor.version, .createNew)
     }
 
     func download() {
@@ -41,7 +42,7 @@ final class ModelController: ObservableObject {
                     }
                 }
                 let model = MLXExtractor(modelDirectory: downloader.directory, modelID: downloader.modelID)
-                await coordinator.setExtractor(model, version: MLXExtractor.version)
+                await coordinator.setExtractor(model, version: MLXExtractor.version, policy: .createNew)
                 state = .ready
                 resync()
             } catch {

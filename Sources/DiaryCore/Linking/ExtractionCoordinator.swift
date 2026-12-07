@@ -7,6 +7,7 @@ public actor ExtractionCoordinator {
     private var extractor: EntityExtractor
     private let debounce: Duration
     private var extractorVersion: String
+    private var policy: LinkPolicy
 
     private var graphs: [Space: DiaryGraph] = [:]
     private var pending: [UUID: Task<Void, Never>] = [:]
@@ -19,12 +20,14 @@ public actor ExtractionCoordinator {
         paths: SpacePaths,
         extractor: EntityExtractor,
         debounce: Duration = .seconds(2),
-        extractorVersion: String = "stub-1"
+        extractorVersion: String = "stub-1",
+        policy: LinkPolicy = .createNew
     ) {
         self.paths = paths
         self.extractor = extractor
         self.debounce = debounce
         self.extractorVersion = extractorVersion
+        self.policy = policy
     }
 
     public func setOnGraphChanged(_ handler: (@Sendable (Space, DiaryGraph) -> Void)?) {
@@ -33,9 +36,10 @@ public actor ExtractionCoordinator {
 
     /// Switches extraction (e.g. stub → on-device model). Cached results of another
     /// version are ignored, so the next sync re-extracts every note.
-    public func setExtractor(_ extractor: EntityExtractor, version: String) {
+    public func setExtractor(_ extractor: EntityExtractor, version: String, policy: LinkPolicy = .createNew) {
         self.extractor = extractor
         extractorVersion = version
+        self.policy = policy
     }
 
     // MARK: - Notes
@@ -76,7 +80,7 @@ public actor ExtractionCoordinator {
         var graph = graph(for: space)
         let decisions = decisions(for: space)
         for (note, entities) in linked {
-            Linker.apply(entities, to: note, graph: &graph, decisions: decisions)
+            Linker.apply(entities, to: note, graph: &graph, decisions: decisions, policy: policy)
         }
         let present = Set(notes.map(\.id))
         let known = Set(graph.mentions.map(\.noteID))
@@ -122,7 +126,9 @@ public actor ExtractionCoordinator {
         if let entityID {
             decisions.resolve(mention.name, to: entityID)
         } else {
-            let kind = graph.entities.first { mention.candidateEntityIDs.contains($0.id) }?.kind ?? .concept
+            let kind = mention.kind
+                ?? graph.entities.first { mention.candidateEntityIDs.contains($0.id) }?.kind
+                ?? .concept
             let entity = DiaryEntity(name: mention.name, kind: kind)
             graph.entities.append(entity)
             decisions.resolve(mention.name, to: entity.id)
@@ -165,7 +171,7 @@ public actor ExtractionCoordinator {
         generations[noteID] = nil
         guard let entities else { return }
         var graph = graph(for: note.space)
-        Linker.apply(entities, to: note, graph: &graph, decisions: decisions(for: note.space))
+        Linker.apply(entities, to: note, graph: &graph, decisions: decisions(for: note.space), policy: policy)
         commit(graph, for: note.space)
     }
 
@@ -173,7 +179,7 @@ public actor ExtractionCoordinator {
         let current = latest[note.id] ?? note
         guard let entities = await entities(for: current) else { return }
         var graph = graph(for: current.space)
-        Linker.apply(entities, to: current, graph: &graph, decisions: decisions(for: current.space))
+        Linker.apply(entities, to: current, graph: &graph, decisions: decisions(for: current.space), policy: policy)
         commit(graph, for: current.space)
     }
 
