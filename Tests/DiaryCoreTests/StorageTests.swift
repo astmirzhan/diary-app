@@ -446,4 +446,90 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(today.body, "Today")
         XCTAssertEqual(try String(contentsOf: otherURL, encoding: .utf8), other)
     }
+
+    func testSaveThrowsWhenFileChangedOnDisk() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let url = try writeOutside(paths, .knowledge, "idea.md", "---\ntitle: x\n---\n\nBody")
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        var external = try String(contentsOf: url, encoding: .utf8)
+        external += "\nadded in Obsidian\n"
+        try external.write(to: url, atomically: true, encoding: .utf8)
+
+        note.body = "typed in app"
+        XCTAssertThrowsError(try repo.save(note)) {
+            XCTAssertEqual($0 as? NoteStorageError, .changedOnDisk(url.resolvingSymlinksInPath()))
+        }
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external, "never overwritten")
+
+        let fresh = try repo.reload(note)
+        XCTAssertEqual(fresh.id, note.id)
+        XCTAssertTrue(fresh.body.contains("added in Obsidian"))
+        var merged = fresh
+        merged.body += "\n\ntyped in app"
+        XCTAssertNoThrow(try repo.save(merged))
+        XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("typed in app"))
+    }
+
+    func testOwnSaveDoesNotCountAsChange() throws {
+        let repo = FileNoteRepository(paths: SpacePaths(root: tempRoot()))
+        var note = Note(space: .knowledge, kind: .note, body: "one")
+        try repo.save(note)
+        note.body = "two"
+        XCTAssertNoThrow(try repo.save(note))
+        note.body = "three"
+        XCTAssertNoThrow(try repo.save(note))
+    }
+
+    func testReloadKeepsIDAndRefreshesBody() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let repo = FileNoteRepository(paths: paths)
+        let note = Note(space: .personal, kind: .day, day: "2026-12-06", body: "old")
+        try repo.save(note)
+        let url = paths.notesDirectory(for: .personal).appendingPathComponent("2026-12-06.md")
+        try NoteMarkdown.encode(Note(
+            id: note.id, space: .personal, kind: .day, created: note.created, day: "2026-12-06", body: "new"
+        )).write(to: url, atomically: true, encoding: .utf8)
+        let fresh = try repo.reload(note)
+        XCTAssertEqual(fresh.id, note.id)
+        XCTAssertEqual(fresh.body, "new")
+    }
+
+    func testCommentAfterIDDoesNotBreakID() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let id = "11111111-1111-1111-1111-111111111111"
+        let text = "---\nid: \(id)\n# note about this file\ncreated: 2026-12-06T10:00:00Z\n---\n\nBody"
+        let url = try writeOutside(paths, .knowledge, "idea.md", text)
+        let note = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .knowledge).first)
+        XCTAssertEqual(note.id.uuidString, id)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), text, "no rewrite on load")
+    }
+
+    func testPreambleAndCommentLinesSurviveSave() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\n# keep me\nid: 11111111-1111-1111-1111-111111111111\n# between\ntitle: x\n---\n\nBody"
+        let url = try writeOutside(paths, .knowledge, "idea.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        note.body = "edited"
+        try repo.save(note)
+        let saved = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(saved.contains("# keep me\n"))
+        XCTAssertTrue(saved.contains("# between\n"))
+        XCTAssertTrue(saved.contains("title: x"))
+        let again = try XCTUnwrap(try FileNoteRepository(paths: paths).all(in: .knowledge).first)
+        XCTAssertEqual(again.id, note.id)
+    }
+
+    func testStrayLineBeforeFirstKeySurvivesSave() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let text = "---\nstray line\ntitle: x\n---\n\nBody"
+        let url = try writeOutside(paths, .knowledge, "odd.md", text)
+        let repo = FileNoteRepository(paths: paths)
+        var note = try XCTUnwrap(try repo.all(in: .knowledge).first)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), text, "not rewritten on load")
+        note.body = "edited"
+        try repo.save(note)
+        XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("stray line\n"))
+    }
 }
