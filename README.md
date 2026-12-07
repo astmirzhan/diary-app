@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Swift-6.2-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 6.2" />
   <img src="https://img.shields.io/badge/SwiftUI-macOS_14_·_iOS_17-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="SwiftUI" />
-  <img src="https://img.shields.io/badge/Storage-Markdown_·_iCloud-7A6E60?style=for-the-badge&logo=markdown&logoColor=white" alt="Markdown and iCloud" />
+  <img src="https://img.shields.io/badge/Storage-Markdown_·_local-7A6E60?style=for-the-badge&logo=markdown&logoColor=white" alt="Markdown, stored locally" />
   <img src="https://img.shields.io/badge/Obsidian-readable-7C3AED?style=for-the-badge&logo=obsidian&logoColor=white" alt="Readable in Obsidian" />
 </p>
 
@@ -32,7 +32,7 @@ and the app works out who and what you mean, building a graph of your life in th
 | | |
 | --- | --- |
 | **Plain files** | Every entry is a `.md` file with a small front matter block. Open the folder in Obsidian or any editor |
-| **Private by default** | Entries live on your device (or your own iCloud). AI runs locally, or only with explicit consent |
+| **Private by default** | Entries live on your device. AI runs locally, nothing is sent anywhere |
 | **No manual linking** | No `[[links]]` or tags to maintain; people and projects are recognised from the text |
 | **Asks, not guesses** | Two friends with the same name? The app records the mention as unresolved and asks which one you meant |
 
@@ -48,12 +48,12 @@ Early prototype. What works today:
 | ✅ | Every link can be undone, and an undone or rejected name is never linked again |
 | ✅ | Obsidian-like graph per space (force layout, pan, zoom, drag), entity card with every mention |
 | ✅ | Global quick capture ⌥⌘N for a Knowledge note |
-| ✅ | Optional on-device model (gemma-2-9b, MLX, ~5 GB download): nothing leaves the Mac |
+| ✅ | On-device model (gemma-2-9b, MLX, ~5 GB): nothing leaves the Mac |
 | 🔜 | "Same idea in another subject" suggestions with on-device embeddings |
-| 🔜 | iPhone app over iCloud |
+| 🔜 | iCloud sync (needs a signed app) and an iPhone app |
 
 Model benchmark on 50 synthetic notes: silent links 97% correct, all extracted entities 69% correct
-([report](docs/spike/2026-12-model-bench-report.md)). Without the model, linking uses capitalised words only.
+([report](docs/spike/2026-12-model-bench-report.md)). Without the model, only exact name or alias matches link silently; new names come as suggestions.
 
 ## 🧩 How it works
 
@@ -69,7 +69,7 @@ flowchart LR
     Link["Linker + decisions"]
   end
   AI["🧠 DiaryAI<br/>MLX model (optional)"]
-  Disk[("📁 iCloud Documents/DiaryApp<br/>Personal/ · Knowledge/")]
+  Disk[("📁 Application Support/DiaryApp<br/>Personal/ · Knowledge/")]
   UI --> Repo --> Disk
   UI --> Coord --> Link --> Disk
   Coord --> AI
@@ -95,7 +95,7 @@ mood: 7
 Went for a run with Alex this morning.
 ```
 
-`.index/` is derived data and can be deleted; `decisions.json` holds your answers and is never rebuilt.
+`decisions.json` holds your answers and is never rebuilt. Keep `.index/` too: it holds the graph your answers point to.
 
 ## 🛠️ Run it
 
@@ -103,7 +103,7 @@ Requires macOS 14+ and Xcode 26 (Swift 6.2).
 
 ```bash
 swift test           # DiaryCore tests
-swift run DiaryApp   # app without the on-device model
+swift run DiaryApp   # app; the model needs the xcodebuild build below
 ```
 
 The model needs Metal shaders, which only `xcodebuild` compiles:

@@ -157,7 +157,7 @@ Before building the UI, a throwaway benchmark:
   per anti-goal), recall, speed per note, RAM.
 - Decide the model and the confidence threshold for "silent link" vs "suggest".
 
-## 8a. Decisions made after the builder check (Claude's calls, owner may override)
+## 8a. Decisions made after the builder check (builder's calls, owner may override)
 
 - **What "confident" means.** The model's self-reported confidence is not trusted.
   A link is made silently only when an extracted entity, after normalisation,
@@ -205,3 +205,13 @@ Before building the UI, a throwaway benchmark:
 - Exact model download / caching flow.
 - Hotkey default, chart library, search implementation.
 - Migration of the prototype's existing flat entries into `Personal/`.
+
+## 8b. Owner decisions after the benchmark (2026-12-07)
+
+- **Model ships.** gemma-2-9b-it-4bit (MLX) scored silent-link precision 0.968 (bar 0.95, met)
+  and overall precision 0.692 (bar 0.70, missed by 0.008, within noise on 50 notes). The owner
+  chose to ship it anyway, installed by default. Cost: about 3 in 10 extracted entities are
+  wrong; each can be unlinked in one tap. Follow-up: re-measure on a few dozen real notes.
+- **Without the model** (not downloaded, or failed to load) linking follows the §8a fallback:
+  exact name/alias matches link silently, every new name is only a suggestion.
+

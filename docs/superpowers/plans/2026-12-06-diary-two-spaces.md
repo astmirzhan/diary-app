@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Agent team mode:** this plan is built for a Claude Code agent team. Phase 0 is done by the lead alone. Phase 1 has four tracks (Storage, Interface, Graph, Model) that run in parallel, each teammate in its own git worktree, touching only the files its track owns. Phase 2 is done by the lead after all tracks are merged.
+> **Agent team mode:** this plan is built for an agent team. Phase 0 is done by the lead alone. Phase 1 has four tracks (Storage, Interface, Graph, Model) that run in parallel, each teammate in its own git worktree, touching only the files its track owns. Phase 2 is done by the lead after all tracks are merged.
 
 **Goal:** A native macOS app with two separate spaces (Personal diary, Knowledge notes) where free text is turned into entities by an on-device model and shown as an Obsidian-like graph.
 
@@ -22,9 +22,9 @@
 - No code copied from Obsidian (closed source). MIT licence.
 - Model weights are never committed (`spike/model-bench/models/` and any `*.safetensors` in `.gitignore`).
 - Any new dependency, `pip install` or model download: ask the lead, who asks the owner, before doing it.
-- Commits as `astmirzhan <mysyrgalievm@gmail.com>`; no Claude / Anthropic mention in commits, PRs or files.
+- Commits as `astmirzhan <mysyrgalievm@gmail.com>`; no tool or vendor attribution in commits, PRs or files.
 - Code, names, comments, commits in English. UI copy short: labels, placeholders, buttons, short errors only.
-- Teammates do not read or write Claude Memory; report to the lead via messages and the task list.
+- Teammates report to the lead via messages and the task list.
 
 ## Review Focus
 
