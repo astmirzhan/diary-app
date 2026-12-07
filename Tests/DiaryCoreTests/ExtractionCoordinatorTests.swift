@@ -67,6 +67,19 @@ private func eventually(
     XCTFail("condition not met in time", file: file, line: line)
 }
 
+/// Like MLX: the first run, once cancelled, ends early with partial output (unreadable).
+private actor CancelledThenReadable: EntityExtractor {
+    private(set) var calls = 0
+    func extract(from text: String, space: Space) async throws -> [ExtractedEntity] {
+        calls += 1
+        if calls == 1 {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            throw ExtractionError.unreadableOutput
+        }
+        return try await StubExtractor().extract(from: text, space: space)
+    }
+}
+
 final class ExtractionCoordinatorTests: XCTestCase {
     private var root: URL!
 
@@ -499,6 +512,25 @@ extension ExtractionCoordinatorTests {
         await coordinator.waitForIdle()
         let capturedNames = await names(coordinator, note: captured)
         XCTAssertEqual(capturedNames, ["Тайсона"])
+    }
+}
+
+extension ExtractionCoordinatorTests {
+    // R1: a run cancelled by a save of the same body does not block that body.
+    func testCancelledRunDoesNotBlockSameBody() async throws {
+        let extractor = CancelledThenReadable()
+        let coordinator = makeCoordinator(extractor)
+        var note = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        await coordinator.noteChanged(note)
+        await eventually { await extractor.calls == 1 }
+        note.extraFrontMatter = ["mood": "7"]  // same body, another save
+        await coordinator.noteChanged(note)
+        await coordinator.waitForIdle()
+
+        let calls = await extractor.calls
+        XCTAssertEqual(calls, 2)
+        let linked = await names(coordinator, note: note)
+        XCTAssertEqual(linked, ["Канело"])
     }
 }
 

@@ -325,7 +325,8 @@ public actor ExtractionCoordinator {
                 unreadable[note.id] = nil
                 return Extraction(entities: extracted, policy: policy, cacheVersion: version)
             } catch ExtractionError.unreadableOutput {
-                unreadable[note.id] = attempt
+                // A cancelled run ends early with partial output; that says nothing about the body.
+                if !Task.isCancelled { unreadable[note.id] = attempt }
                 return nil
             } catch is CancellationError {
                 return nil
