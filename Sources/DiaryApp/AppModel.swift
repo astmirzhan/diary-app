@@ -28,6 +28,9 @@ final class AppModel: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     /// Activation syncs run at most once per 10 s.
     private var activationLimiter = RateLimiter(interval: 10)
+    /// Counts saves and re-reads; a background list keeps notes saved after its read started.
+    private var listClock = 0
+    private var recentSaves: [UUID: (clock: Int, note: Note)] = [:]
     /// Saved notes go to the coordinator in save order, one at a time.
     private var savedNotes: AsyncStream<Note>.Continuation?
 
@@ -92,16 +95,20 @@ final class AppModel: ObservableObject {
         let store = RepositoryBox(repository: repository)
         for space in Space.allCases {
             let load: @Sendable () async -> [Note]? = { [weak self] in
-                let notes = try? store.repository.all(in: space)
-                if let notes { await self?.notesLoaded(notes, in: space) }
+                guard let start = await self?.listClock else { return nil }
+                // Read-only: a write-back here could race a save on the main thread.
+                let notes = try? store.readOnlyAll(in: space)
+                if let notes { await self?.notesLoaded(notes, in: space, since: start) }
                 return notes
             }
             Task { await coordinator.requestSync(in: space, load: load) }
         }
     }
 
-    private func notesLoaded(_ loaded: [Note], in space: Space) {
-        if space == self.space { notes = loaded }
+    private func notesLoaded(_ loaded: [Note], in space: Space, since start: Int) {
+        let newer = recentSaves.values.filter { $0.clock > start && $0.note.space == space }.map(\.note)
+        if space == self.space { notes = NoteList.merge(loaded: loaded, newer: newer) }
+        recentSaves = recentSaves.filter { $0.value.note.space != space || $0.value.clock > start }
     }
 
     private func dayChanged() {
@@ -186,6 +193,8 @@ final class AppModel: ObservableObject {
 
     /// Keeps Today and the list in step with a note just saved or re-read, without a folder read.
     private func didLoad(_ note: Note) {
+        listClock += 1
+        recentSaves[note.id] = (listClock, note)
         if note.kind == .day, note.day == todayKey { todayNote = note }
         guard note.space == space else { return }
         if let index = notes.firstIndex(where: { $0.id == note.id }) {
@@ -264,4 +273,10 @@ final class AppModel: ObservableObject {
 /// Lets the notes be read off the main thread. `FileNoteRepository` guards its state with a lock.
 private struct RepositoryBox: @unchecked Sendable {
     let repository: NoteRepository
+
+    /// Never writes files (see `FileNoteRepository.all(in:writeBack:)`).
+    func readOnlyAll(in space: Space) throws -> [Note] {
+        if let files = repository as? FileNoteRepository { return try files.all(in: space, writeBack: false) }
+        return try repository.all(in: space)
+    }
 }

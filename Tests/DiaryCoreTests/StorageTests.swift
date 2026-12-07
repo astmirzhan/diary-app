@@ -532,4 +532,19 @@ final class StorageTests: XCTestCase {
         try repo.save(note)
         XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("stray line\n"))
     }
+    // Re-review N4: a background read never writes files.
+    func testAllWithoutWriteBackLeavesFilesUntouched() throws {
+        let paths = SpacePaths(root: tempRoot())
+        let dir = paths.notesDirectory(for: .personal)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("2026-12-07.md")
+        let text = "---\ntags: x\n---\n\nNo id yet.\n"
+        try text.write(to: url, atomically: true, encoding: .utf8)
+
+        let repo = FileNoteRepository(paths: paths)
+        let read = try repo.all(in: .personal, writeBack: false)
+        XCTAssertEqual(read.map(\.body), ["No id yet."])
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), text)
+        XCTAssertEqual(try repo.all(in: .personal, writeBack: false).first?.id, read.first?.id, "the id is stable")
+    }
 }

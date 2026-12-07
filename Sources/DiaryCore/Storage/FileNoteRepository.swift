@@ -39,7 +39,13 @@ public final class FileNoteRepository: NoteRepository, @unchecked Sendable {
     }
 
     public func all(in space: Space) throws -> [Note] {
-        try resolveAll(in: space, writeBack: true)
+        try all(in: space, writeBack: true)
+    }
+
+    /// `writeBack: false` never writes a file (missing ids stay unwritten); for background reads
+    /// that must not race a save on another thread.
+    public func all(in space: Space, writeBack: Bool) throws -> [Note] {
+        try resolveAll(in: space, writeBack: writeBack)
             .map(\.note)
             .sorted { $0.created > $1.created }
     }
