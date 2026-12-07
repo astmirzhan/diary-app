@@ -264,11 +264,11 @@ final class ExtractionCoordinatorTests: XCTestCase {
         XCTAssertEqual(graph.entities.map(\.name), ["Канело"])
         XCTAssertTrue(graph.unresolvedMentions.isEmpty)
     }
-    func testUnreadableOutputKeepsMentionsAndIsRetried() async throws {
+    func testUnreadableOutputKeepsMentionsAndIsRetriedOnlyAfterAChange() async throws {
         let canelo = ExtractedEntity(name: "Канело", surface: "Канело", kind: .person, paragraph: 0)
         let first = ScriptedExtractor([[canelo]])
         let coordinator = makeCoordinator(first)
-        let note = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        var note = Note(space: .knowledge, kind: .note, body: "Про Канело")
         await coordinator.sync([note], in: .knowledge)
 
         let unreadable = ScriptedExtractor([nil, [canelo]])
@@ -280,9 +280,16 @@ final class ExtractionCoordinatorTests: XCTestCase {
                                     extractorVersion: "model-1")
         XCTAssertNil(index.cached(for: note), "unreadable output is not cached")
 
+        // N6: same body, same version: not generated again this session.
         await coordinator.sync([note], in: .knowledge)
-        let calls = await unreadable.calls
-        XCTAssertEqual(calls, 2, "the note is retried on the next sync")
+        var calls = await unreadable.calls
+        XCTAssertEqual(calls, 1)
+
+        // A changed body is tried again.
+        note.body = "Про Канело снова"
+        await coordinator.sync([note], in: .knowledge)
+        calls = await unreadable.calls
+        XCTAssertEqual(calls, 2)
         graph = await coordinator.graph(for: .knowledge)
         XCTAssertEqual(graph.mentions.count, 1)
         XCTAssertEqual(index.cached(for: note), [canelo])
@@ -472,6 +479,26 @@ extension ExtractionCoordinatorTests {
         let slowNames = await names(coordinator, note: slow)
         XCTAssertEqual(slowNames, ["Канело"])
         await sync.value
+    }
+}
+
+extension ExtractionCoordinatorTests {
+    // N3: a note saved while the folder is read is not dropped by the sync that follows.
+    func testNoteSavedDuringLoadIsNotDroppedBySync() async throws {
+        let coordinator = makeCoordinator(StubExtractor())
+        let gate = Gate()
+        let old = Note(space: .knowledge, kind: .note, body: "Про Канело")
+        await coordinator.requestSync(in: .knowledge) { await gate.enter(); return [old] }
+        await eventually { await gate.entered == 1 }
+
+        let captured = Note(space: .knowledge, kind: .note, body: "Про Тайсона")
+        await coordinator.noteChanged(captured)
+        await eventually { await self.names(coordinator, note: captured) == ["Тайсона"] }
+
+        await gate.open()
+        await coordinator.waitForIdle()
+        let capturedNames = await names(coordinator, note: captured)
+        XCTAssertEqual(capturedNames, ["Тайсона"])
     }
 }
 

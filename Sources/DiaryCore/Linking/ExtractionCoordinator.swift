@@ -30,6 +30,9 @@ public actor ExtractionCoordinator {
     /// Spaces with a sync loop running, and the loader to run once it finishes.
     private var syncing: Set<Space> = []
     private var queuedSyncs: [Space: @Sendable () async -> [Note]?] = [:]
+    /// Note id -> "<extractor version>/<body hash>" of its last unreadable output. Greedy decoding
+    /// is deterministic, so the same body is not generated again in this session.
+    private var unreadable: [UUID: String] = [:]
 
     /// Set when the extractor failed (e.g. the model did not load). Until `setExtractor` is
     /// called again, notes are read by `fallback` and new names are only suggested.
@@ -92,6 +95,7 @@ public actor ExtractionCoordinator {
         touch(note.id)
         if let previous = pendingRuns.removeValue(forKey: note.id) { tasks[previous]?.cancel() }
         latest[note.id] = nil
+        unreadable[note.id] = nil
         var graph = graph(for: note.space)
         Linker.removeNote(note.id, graph: &graph, decisions: decisions(for: note.space))
         try? index(for: note.space).remove(noteID: note.id)
@@ -102,12 +106,16 @@ public actor ExtractionCoordinator {
     /// extractions are reused) and drops notes that no longer exist, e.g. deleted in Finder.
     /// Notes saved, deleted or scheduled for extraction while the sync runs are left alone.
     public func sync(_ notes: [Note], in space: Space) async {
+        await sync(notes, in: space, since: changeClock)
+    }
+
+    /// `start`: the change clock from before `notes` were read; later saves are left alone.
+    private func sync(_ notes: [Note], in space: Space, since start: Int) async {
         activeCalls += 1
         defer {
             activeCalls -= 1
             forgetChangesIfIdle()
         }
-        let start = changeClock
         let before = graph(for: space)
         let knownBefore = Self.noteIDs(in: before)
         let notes = notes.filter { $0.space == space }
@@ -147,7 +155,10 @@ public actor ExtractionCoordinator {
         tasks[token] = Task { [weak self] in
             var next: (@Sendable () async -> [Note]?)? = load
             while let current = next {
-                if let notes = await current() { await self?.sync(notes, in: space) }
+                // Read the clock before loading: a note saved while the folder is read is newer
+                // than the list and must not be treated as gone or re-applied from it.
+                guard let start = await self?.changeClock else { break }
+                if let notes = await current() { await self?.sync(notes, in: space, since: start) }
                 next = await self?.nextQueuedSync(for: space)
             }
             await self?.taskFinished(token)
@@ -307,10 +318,14 @@ public actor ExtractionCoordinator {
         if !extractorFailed {
             let version = extractorVersion
             let policy = policy
+            let attempt = version + "/" + ExtractionIndex.hash(note.body)
+            if unreadable[note.id] == attempt { return nil }
             do {
                 let extracted = try await extractor.extract(from: note.body, space: note.space)
+                unreadable[note.id] = nil
                 return Extraction(entities: extracted, policy: policy, cacheVersion: version)
             } catch ExtractionError.unreadableOutput {
+                unreadable[note.id] = attempt
                 return nil
             } catch is CancellationError {
                 return nil
