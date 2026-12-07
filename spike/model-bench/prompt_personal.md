@@ -15,3 +15,16 @@ Rules:
 - Output only JSON, no comments, no markdown:
 
 {"entities":[{"name":"...","surface":"...","kind":"person|project|place|topic","paragraph":0}]}
+
+Common mistakes to avoid:
+- Wrong form: always lemmatise. "у Диары" -> "Диара", "в Астану" -> "Астана", "с Дамиром" -> "Дамир", "в Мексике" -> "Мексика". Never return a case form or plural as the name.
+- Generic words are not entities: "мама", "папа", "тренер", "врач", "друзья", "сервис", "футбол", "хакатон", "вечер".
+- A name written in Latin ("Ayeka", "Bloom", "Node") keeps its spelling. Use the kind from the list that fits what it is in the note: a thing the author builds is a project, a technology or subject the author studies or uses is a topic, a human name is a person.
+
+Example 1
+Note: "Вчера с Маратом доехали до Караганды. Потом дописывал Orbit, а вечером читал про Docker."
+{"entities":[{"name":"Марат","surface":"Маратом","kind":"person","paragraph":0},{"name":"Караганда","surface":"до Караганды","kind":"place","paragraph":0},{"name":"Orbit","surface":"Orbit","kind":"project","paragraph":0},{"name":"Docker","surface":"Docker","kind":"topic","paragraph":0}]}
+
+Example 2
+Note: "Устал, лёг рано. Мама звонила."
+{"entities":[]}

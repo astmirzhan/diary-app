@@ -73,12 +73,16 @@ def parse_output(raw):
     """Return list of entity dicts, or None if the output is not valid schema JSON."""
     raw = raw.strip()
     raw = re.sub(r"^```(?:json)?|```$", "", raw, flags=re.M).strip()
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < start:
+    starts = [i for i in (raw.find("{"), raw.find("[")) if i >= 0]
+    end = max(raw.rfind("}"), raw.rfind("]"))
+    if not starts or end < min(starts):
         return None
     try:
-        obj = json.loads(raw[start:end + 1])
-        items = obj["entities"]
+        obj = json.loads(raw[min(starts):end + 1])
+        # a bare array of entities is accepted (small models drop the wrapper)
+        if isinstance(obj, list) and obj and all(isinstance(o, dict) and "entities" in o for o in obj):
+            obj = {"entities": [e for o in obj for e in o["entities"]]}  # [{"entities":[...]}]
+        items = obj if isinstance(obj, list) else obj["entities"]
         out = []
         for e in items:
             out.append({"name": str(e["name"]), "surface": str(e.get("surface", "")),
@@ -144,7 +148,13 @@ def run_model(model_id, limit):
     for n in notes:
         messages = [{"role": "system", "content": prompts[n["space"]]},
                     {"role": "user", "content": n["text"]}]
-        prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
+        try:
+            prompt = tokenizer.apply_chat_template(
+                messages, add_generation_prompt=True, tokenize=False, enable_thinking=False)
+        except Exception:  # e.g. Gemma has no system role: fold it into the user turn
+            merged = [{"role": "user", "content": prompts[n["space"]] + "\n\nNote:\n" + n["text"]}]
+            prompt = tokenizer.apply_chat_template(
+                merged, add_generation_prompt=True, tokenize=False)
         t0 = time.time()
         raw = generate(model, tokenizer, prompt=prompt, max_tokens=700, verbose=False)
         times.append(time.time() - t0)
@@ -170,14 +180,30 @@ def run_model(model_id, limit):
           f"| {res['sec_per_note']:.1f} | {res['peak_ram_gb']:.1f} |")
 
 
+def rescore(path):
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    gold = load_jsonl(HERE / "gold.jsonl")
+    notes = load_jsonl(HERE / "notes.jsonl")
+    preds = {k: parse_output(v) for k, v in d["raw"].items()}
+    d.update(score(notes, gold, preds))
+    d["valid_json"] = sum(p is not None for p in preds.values()) / len(preds)
+    Path(path).write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{d['model']}: precision {d['precision']:.2f} silent {d['silent_precision']:.2f} "
+          f"({d['silent_links']}) recall {d['recall']:.2f} valid {d['valid_json']:.2f}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check-data", action="store_true")
     ap.add_argument("--model")
+    ap.add_argument("--rescore", help="re-score a results/*.json file from its saved raw outputs")
     ap.add_argument("--limit", type=int, default=0, help="run only the first N notes")
     a = ap.parse_args()
     if a.check_data:
         sys.exit(check_data())
+    if a.rescore:
+        rescore(a.rescore)
+        return
     if a.model:
         run_model(a.model, a.limit)
         return
