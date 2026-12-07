@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Swift-5.9-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 5.9" />
+  <img src="https://img.shields.io/badge/Swift-6.2-F05138?style=for-the-badge&logo=swift&logoColor=white" alt="Swift 6.2" />
   <img src="https://img.shields.io/badge/SwiftUI-macOS_14_·_iOS_17-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="SwiftUI" />
   <img src="https://img.shields.io/badge/Storage-Markdown_·_iCloud-7A6E60?style=for-the-badge&logo=markdown&logoColor=white" alt="Markdown and iCloud" />
   <img src="https://img.shields.io/badge/Obsidian-readable-7C3AED?style=for-the-badge&logo=obsidian&logoColor=white" alt="Readable in Obsidian" />
@@ -38,19 +38,22 @@ and the app works out who and what you mean, building a graph of your life in th
 
 ## 🚦 Status
 
-This is an early prototype. What works today and what is next:
+Early prototype. What works today:
 
 | | Feature |
 | --- | --- |
-| ✅ | macOS SwiftUI app: timeline sidebar and a distraction-free serif editor |
-| ✅ | Entries saved as Markdown with `id` and `created` front matter, autosaved while typing |
-| ✅ | Storage in iCloud Documents when available, otherwise Application Support |
-| ✅ | Graph model: people, projects, topics, emotions, relations between them, unresolved mentions |
-| ✅ | First rule-based extractor: finds names, links people to projects mentioned in the same entry |
-| 🔜 | On-device language model for entities, dates ("yesterday", "last week") and mood |
-| 🔜 | One-tap prompt to resolve ambiguous names, remembered as aliases |
-| 🔜 | Graph view and daily stats (mood, weight, time) |
-| 🔜 | iOS app from the same code; Russian and Kazakh support |
+| ✅ | Two separate spaces: **Personal** (one page per day, weight and mood 1–10 with charts) and **Knowledge** (short notes) |
+| ✅ | Plain Markdown files; front matter keys added in Obsidian survive a save; file names are never changed |
+| ✅ | Entities linked automatically: exact name or alias → silent link, several candidates → one-tap suggestion |
+| ✅ | Every link can be undone, and an undone or rejected name is never linked again |
+| ✅ | Obsidian-like graph per space (force layout, pan, zoom, drag), entity card with every mention |
+| ✅ | Global quick capture ⌥⌘N for a Knowledge note |
+| ✅ | Optional on-device model (gemma-2-9b, MLX, ~5 GB download): nothing leaves the Mac |
+| 🔜 | "Same idea in another subject" suggestions with on-device embeddings |
+| 🔜 | iPhone app over iCloud |
+
+Model benchmark on 50 synthetic notes: silent links 97% correct, all extracted entities 69% correct
+([report](docs/spike/2026-12-model-bench-report.md)). Without the model, linking uses capitalised words only.
 
 ## 🧩 How it works
 
@@ -58,54 +61,60 @@ This is an early prototype. What works today and what is next:
 %%{init: {"theme": "base", "themeVariables": {"primaryColor": "#F6F2EA", "primaryTextColor": "#1F1B16", "primaryBorderColor": "#7A6E60", "lineColor": "#7A6E60", "secondaryColor": "#FFFFFF", "tertiaryColor": "#EFE8DA", "fontFamily": "monospace"}}}%%
 flowchart LR
   subgraph App["🖥️ DiaryApp · SwiftUI"]
-    UI["Timeline + editor"]
-    VM["DiaryViewModel<br/>autosave"]
+    UI["Today · Notes · Graph · Search"]
   end
   subgraph Core["📦 DiaryCore"]
-    ES["EntryStore<br/>.md files"]
-    GE["GraphExtractor"]
-    GS["GraphStore<br/>graph JSON"]
+    Repo["FileNoteRepository<br/>.md per space"]
+    Coord["ExtractionCoordinator<br/>debounced, cached"]
+    Link["Linker + decisions"]
   end
-  Disk[("📁 iCloud Documents<br/>or Application Support")]
-  UI --> VM
-  VM -- "save entry" --> ES
-  VM -- "update graph" --> GE --> GS
-  ES --> Disk
-  GS --> Disk
+  AI["🧠 DiaryAI<br/>MLX model (optional)"]
+  Disk[("📁 iCloud Documents/DiaryApp<br/>Personal/ · Knowledge/")]
+  UI --> Repo --> Disk
+  UI --> Coord --> Link --> Disk
+  Coord --> AI
 ```
 
-An entry on disk looks like this:
+```
+DiaryApp/
+  Personal/  days/2026-12-06.md   decisions.json   .index/ (graph, cache)
+  Knowledge/ notes/<id>.md         decisions.json   .index/
+```
+
+A day note:
 
 ```markdown
 ---
 id: 6F1C2B7E-0D4A-4C1F-9B57-3E2D8C1FA92E
-created: 2026-11-21T09:30:00Z
+created: 2026-12-06T09:30:00Z
+day: 2026-12-06
+weight: 72.5
+mood: 7
 ---
 
 Went for a run with Alex this morning.
-Tired, but the new feature finally works.
 ```
 
-- **`DiaryCore`** is a plain Swift library (entries, Markdown parsing, storage, graph), so it can be shared by macOS and iOS apps and tested without UI.
-- **`DiaryApp`** is a thin SwiftUI layer on top: `NavigationSplitView` with the timeline and the editor.
-- **Graph entities** have a kind (`person`, `project`, `topic`, `emotion`) and aliases; a mention that matches several people becomes an `UnresolvedMention` instead of a wrong link.
+`.index/` is derived data and can be deleted; `decisions.json` holds your answers and is never rebuilt.
 
 ## 🛠️ Run it
 
-Requires macOS 14+ and Swift 5.9+.
+Requires macOS 14+ and Xcode 26 (Swift 6.2).
 
 ```bash
-swift run DiaryApp   # open the app
 swift test           # DiaryCore tests
+swift run DiaryApp   # app without the on-device model
 ```
 
+The model needs Metal shaders, which only `xcodebuild` compiles:
+
+```bash
+xcodebuild -downloadComponent MetalToolchain   # once
+xcodebuild -scheme DiaryApp -destination 'platform=macOS' -derivedDataPath .build/xcode build
+.build/xcode/Build/Products/Debug/DiaryApp
 ```
-Sources/
-  DiaryApp/     SwiftUI app: DiaryApp, ContentView, DiaryViewModel
-  DiaryCore/    DiaryEntry, EntryStore, GraphModels, GraphExtractor, GraphStore
-Tests/
-  DiaryCoreTests/
-```
+
+`DIARY_ROOT` and `DIARY_MODEL_DIR` override the notes and model folders for development.
 
 ## 🤝 Contributing
 
