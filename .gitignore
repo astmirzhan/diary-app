@@ -8,3 +8,4 @@ spike/model-bench/models/
 spike/model-bench/.venv/
 *.safetensors
 .superpowers/
+*.profraw
