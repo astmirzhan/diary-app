@@ -1,0 +1,50 @@
+{"id": "p01", "entities": [{"name": "Бека", "kind": "person", "paragraph": 0}, {"name": "Ayeka", "kind": "project", "paragraph": 0}, {"name": "Абая", "kind": "place", "paragraph": 0}]}
+{"id": "p02", "entities": [{"name": "Bloom", "kind": "project", "paragraph": 1}]}
+{"id": "p03", "entities": [{"name": "Бека", "kind": "person", "paragraph": 0}, {"name": "Ayeka", "kind": "project", "paragraph": 0}]}
+{"id": "p04", "entities": [{"name": "Алматы", "kind": "place", "paragraph": 0}, {"name": "Диара", "kind": "person", "paragraph": 0}]}
+{"id": "p05", "entities": [{"name": "Bloom", "kind": "project", "paragraph": 0}, {"name": "Тимур", "kind": "person", "paragraph": 0}, {"name": "SwiftUI", "kind": "topic", "paragraph": 1}]}
+{"id": "p06", "entities": [{"name": "парк Горького", "kind": "place", "paragraph": 0}, {"name": "Ayeka", "kind": "project", "paragraph": 0}]}
+{"id": "p07", "entities": [{"name": "Айгерим", "kind": "person", "paragraph": 0}, {"name": "Астана", "kind": "place", "paragraph": 0}]}
+{"id": "p08", "entities": [{"name": "алгоритмы", "kind": "topic", "paragraph": 0}, {"name": "Дастан", "kind": "person", "paragraph": 0}, {"name": "Дастан", "kind": "person", "paragraph": 1}]}
+{"id": "p09", "entities": []}
+{"id": "p10", "entities": [{"name": "Сержан", "kind": "person", "paragraph": 0}, {"name": "Шымкент", "kind": "place", "paragraph": 0}]}
+{"id": "p11", "entities": [{"name": "Bloom", "kind": "project", "paragraph": 0}, {"name": "Тимур", "kind": "person", "paragraph": 0}]}
+{"id": "p12", "entities": [{"name": "Асель", "kind": "person", "paragraph": 0}, {"name": "Ayeka", "kind": "project", "paragraph": 1}]}
+{"id": "p13", "entities": [{"name": "Мадина", "kind": "person", "paragraph": 0}, {"name": "IELTS", "kind": "topic", "paragraph": 0}]}
+{"id": "p14", "entities": [{"name": "Нур-Султан", "kind": "place", "paragraph": 0}, {"name": "Бека", "kind": "person", "paragraph": 0}, {"name": "Тимур", "kind": "person", "paragraph": 0}, {"name": "Bloom", "kind": "project", "paragraph": 1}]}
+{"id": "p15", "entities": [{"name": "Нурлан", "kind": "person", "paragraph": 0}]}
+{"id": "p16", "entities": [{"name": "Ильяс", "kind": "person", "paragraph": 0}, {"name": "питание", "kind": "topic", "paragraph": 0}]}
+{"id": "p17", "entities": [{"name": "Rust", "kind": "topic", "paragraph": 0}, {"name": "Ayeka", "kind": "project", "paragraph": 0}, {"name": "Swift", "kind": "topic", "paragraph": 0}]}
+{"id": "p18", "entities": [{"name": "Бека", "kind": "person", "paragraph": 0}, {"name": "Алматы", "kind": "place", "paragraph": 0}]}
+{"id": "p19", "entities": [{"name": "Алия", "kind": "person", "paragraph": 0}, {"name": "git", "kind": "topic", "paragraph": 0}]}
+{"id": "p20", "entities": [{"name": "Кок-Тобе", "kind": "place", "paragraph": 0}, {"name": "Айдос", "kind": "person", "paragraph": 0}]}
+{"id": "p21", "entities": [{"name": "Тимур", "kind": "person", "paragraph": 0}, {"name": "Bloom", "kind": "project", "paragraph": 0}, {"name": "App Store", "kind": "topic", "paragraph": 0}]}
+{"id": "p22", "entities": [{"name": "Япония", "kind": "place", "paragraph": 0}, {"name": "Асель", "kind": "person", "paragraph": 0}]}
+{"id": "p23", "entities": [{"name": "линейная алгебра", "kind": "topic", "paragraph": 0}, {"name": "Дамир", "kind": "person", "paragraph": 0}]}
+{"id": "p24", "entities": [{"name": "Ayeka", "kind": "project", "paragraph": 0}, {"name": "Node", "kind": "topic", "paragraph": 0}, {"name": "Бекзат", "kind": "person", "paragraph": 1}]}
+{"id": "p25", "entities": [{"name": "Бекзат", "kind": "person", "paragraph": 0}, {"name": "Bloom", "kind": "project", "paragraph": 0}]}
+{"id": "k26", "entities": [{"name": "Мексика", "kind": "place", "paragraph": 0}, {"name": "Мексиканская революция", "kind": "event", "paragraph": 0}, {"name": "Франсиско Мадеро", "kind": "person", "paragraph": 0}, {"name": "Панчо Вилья", "kind": "person", "paragraph": 0}]}
+{"id": "k27", "entities": [{"name": "Мексика", "kind": "place", "paragraph": 0}, {"name": "тортилья", "kind": "resource", "paragraph": 0}]}
+{"id": "k28", "entities": [{"name": "эффект Даннинга-Крюгера", "kind": "concept", "paragraph": 0}, {"name": "психология", "kind": "subject", "paragraph": 1}]}
+{"id": "k29", "entities": [{"name": "Римская империя", "kind": "place", "paragraph": 0}, {"name": "история", "kind": "subject", "paragraph": 0}]}
+{"id": "k30", "entities": [{"name": "метод Сократа", "kind": "concept", "paragraph": 0}, {"name": "Сократ", "kind": "person", "paragraph": 0}, {"name": "Платон", "kind": "person", "paragraph": 0}]}
+{"id": "k31", "entities": [{"name": "градиентный спуск", "kind": "concept", "paragraph": 0}, {"name": "функция потерь", "kind": "concept", "paragraph": 0}, {"name": "нейронная сеть", "kind": "concept", "paragraph": 0}]}
+{"id": "k32", "entities": [{"name": "Франция", "kind": "place", "paragraph": 0}, {"name": "Французская революция", "kind": "event", "paragraph": 0}, {"name": "Робеспьер", "kind": "person", "paragraph": 0}, {"name": "якобинцы", "kind": "organisation", "paragraph": 0}]}
+{"id": "k33", "entities": [{"name": "Думай медленно… решай быстро", "kind": "resource", "paragraph": 0}, {"name": "Даниэль Канеман", "kind": "person", "paragraph": 0}, {"name": "система 1", "kind": "concept", "paragraph": 1}]}
+{"id": "k34", "entities": [{"name": "NASA", "kind": "organisation", "paragraph": 0}, {"name": "телескоп Джеймса Уэбба", "kind": "resource", "paragraph": 0}, {"name": "астрономия", "kind": "subject", "paragraph": 0}]}
+{"id": "k35", "entities": [{"name": "фотосинтез", "kind": "concept", "paragraph": 0}, {"name": "хлоропласт", "kind": "concept", "paragraph": 0}, {"name": "хлорофилл", "kind": "concept", "paragraph": 0}, {"name": "биология", "kind": "subject", "paragraph": 0}]}
+{"id": "k36", "entities": [{"name": "Япония", "kind": "place", "paragraph": 0}, {"name": "кайдзен", "kind": "concept", "paragraph": 0}, {"name": "Toyota", "kind": "organisation", "paragraph": 0}]}
+{"id": "k37", "entities": [{"name": "техника Помодоро", "kind": "concept", "paragraph": 0}, {"name": "Франческо Чирилло", "kind": "person", "paragraph": 0}]}
+{"id": "k38", "entities": [{"name": "интервальное повторение", "kind": "concept", "paragraph": 0}, {"name": "психология", "kind": "subject", "paragraph": 0}, {"name": "Anki", "kind": "resource", "paragraph": 0}, {"name": "кривая забывания", "kind": "concept", "paragraph": 1}, {"name": "Герман Эббингауз", "kind": "person", "paragraph": 1}]}
+{"id": "k39", "entities": [{"name": "рекурсия", "kind": "concept", "paragraph": 0}, {"name": "числа Фибоначчи", "kind": "concept", "paragraph": 0}]}
+{"id": "k40", "entities": [{"name": "Великая Китайская стена", "kind": "place", "paragraph": 0}, {"name": "династия Мин", "kind": "organisation", "paragraph": 0}]}
+{"id": "k41", "entities": [{"name": "капитализм", "kind": "concept", "paragraph": 0}, {"name": "Адам Смит", "kind": "person", "paragraph": 0}, {"name": "Богатство народов", "kind": "resource", "paragraph": 0}, {"name": "невидимая рука", "kind": "concept", "paragraph": 0}, {"name": "экономика", "kind": "subject", "paragraph": 0}]}
+{"id": "k42", "entities": [{"name": "ООН", "kind": "organisation", "paragraph": 0}, {"name": "Вторая мировая война", "kind": "event", "paragraph": 0}]}
+{"id": "k43", "entities": [{"name": "принцип неопределённости Гейзенберга", "kind": "concept", "paragraph": 0}, {"name": "физика", "kind": "subject", "paragraph": 0}]}
+{"id": "k44", "entities": [{"name": "Казахское ханство", "kind": "place", "paragraph": 0}, {"name": "Керей", "kind": "person", "paragraph": 0}, {"name": "Жанибек", "kind": "person", "paragraph": 0}]}
+{"id": "k45", "entities": [{"name": "теория когнитивной нагрузки", "kind": "concept", "paragraph": 0}, {"name": "Джон Свеллер", "kind": "person", "paragraph": 0}]}
+{"id": "k46", "entities": [{"name": "операция Барбаросса", "kind": "event", "paragraph": 0}, {"name": "Германия", "kind": "place", "paragraph": 0}, {"name": "СССР", "kind": "place", "paragraph": 0}]}
+{"id": "k47", "entities": [{"name": "Бразилия", "kind": "place", "paragraph": 0}, {"name": "экономика", "kind": "subject", "paragraph": 0}, {"name": "кофе", "kind": "resource", "paragraph": 0}]}
+{"id": "k48", "entities": [{"name": "принцип Парето", "kind": "concept", "paragraph": 0}, {"name": "Вильфредо Парето", "kind": "person", "paragraph": 0}, {"name": "Италия", "kind": "place", "paragraph": 0}]}
+{"id": "k49", "entities": [{"name": "Docker", "kind": "resource", "paragraph": 0}, {"name": "контейнер", "kind": "concept", "paragraph": 0}, {"name": "виртуальная машина", "kind": "concept", "paragraph": 0}]}
+{"id": "k50", "entities": [{"name": "теорема Байеса", "kind": "concept", "paragraph": 0}, {"name": "вероятность", "kind": "concept", "paragraph": 0}, {"name": "машинное обучение", "kind": "concept", "paragraph": 0}, {"name": "медицина", "kind": "subject", "paragraph": 0}]}

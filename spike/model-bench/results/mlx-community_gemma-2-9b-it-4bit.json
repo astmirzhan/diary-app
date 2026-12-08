@@ -1,0 +1,560 @@
+{
+  "precision": 0.6923076923076923,
+  "recall": 0.7086614173228346,
+  "silent_precision": 0.967741935483871,
+  "silent_links": 93,
+  "name_only_hits": 101,
+  "failures": [
+    {
+      "id": "p01",
+      "missing": [],
+      "extra": [
+        [
+          "дедлайн",
+          "topic"
+        ]
+      ]
+    },
+    {
+      "id": "p02",
+      "missing": [],
+      "extra": [
+        [
+          "мама",
+          "person"
+        ],
+        [
+          "сессия",
+          "topic"
+        ]
+      ]
+    },
+    {
+      "id": "p06",
+      "missing": [
+        [
+          "ayeka",
+          "project"
+        ],
+        [
+          "парк горького",
+          "place"
+        ]
+      ],
+      "extra": [
+        [
+          "ayeka",
+          "topic"
+        ]
+      ]
+    },
+    {
+      "id": "p08",
+      "missing": [
+        [
+          "алгоритмы",
+          "topic"
+        ]
+      ],
+      "extra": [
+        [
+          "дастан",
+          "place"
+        ]
+      ]
+    },
+    {
+      "id": "p16",
+      "missing": [
+        [
+          "питание",
+          "topic"
+        ]
+      ],
+      "extra": []
+    },
+    {
+      "id": "p19",
+      "missing": [
+        [
+          "git",
+          "topic"
+        ],
+        [
+          "алия",
+          "person"
+        ]
+      ],
+      "extra": [
+        [
+          "git rebase",
+          "topic"
+        ],
+        [
+          "алие",
+          "person"
+        ]
+      ]
+    },
+    {
+      "id": "p20",
+      "missing": [],
+      "extra": [
+        [
+          "врач",
+          "person"
+        ]
+      ]
+    },
+    {
+      "id": "p21",
+      "missing": [
+        [
+          "app store",
+          "topic"
+        ],
+        [
+          "bloom",
+          "project"
+        ]
+      ],
+      "extra": [
+        [
+          "app store",
+          "place"
+        ],
+        [
+          "bloom",
+          "topic"
+        ]
+      ]
+    },
+    {
+      "id": "p23",
+      "missing": [
+        [
+          "линейная алгебра",
+          "topic"
+        ]
+      ],
+      "extra": []
+    },
+    {
+      "id": "k26",
+      "missing": [
+        [
+          "мексика",
+          "place"
+        ]
+      ],
+      "extra": []
+    },
+    {
+      "id": "k27",
+      "missing": [],
+      "extra": [
+        [
+          "кукуруза",
+          "resource"
+        ],
+        [
+          "кухня",
+          "concept"
+        ]
+      ]
+    },
+    {
+      "id": "k28",
+      "missing": [
+        [
+          "психология",
+          "subject"
+        ]
+      ],
+      "extra": [
+        [
+          "даннинг",
+          "person"
+        ],
+        [
+          "когнитивная психология",
+          "subject"
+        ],
+        [
+          "крюгер",
+          "person"
+        ]
+      ]
+    },
+    {
+      "id": "k29",
+      "missing": [
+        [
+          "история",
+          "subject"
+        ],
+        [
+          "римская империя",
+          "place"
+        ]
+      ],
+      "extra": [
+        [
+          "историки",
+          "organisation"
+        ],
+        [
+          "римская империя",
+          "organisation"
+        ]
+      ]
+    },
+    {
+      "id": "k31",
+      "missing": [
+        [
+          "нейронная сеть",
+          "concept"
+        ],
+        [
+          "функция потерь",
+          "concept"
+        ]
+      ],
+      "extra": [
+        [
+          "нейронная сеть",
+          "resource"
+        ]
+      ]
+    },
+    {
+      "id": "k32",
+      "missing": [
+        [
+          "франция",
+          "place"
+        ]
+      ],
+      "extra": [
+        [
+          "европа",
+          "place"
+        ]
+      ]
+    },
+    {
+      "id": "k33",
+      "missing": [
+        [
+          "даниэль канеман",
+          "person"
+        ],
+        [
+          "система 1",
+          "concept"
+        ]
+      ],
+      "extra": [
+        [
+          "канеман",
+          "person"
+        ],
+        [
+          "психология",
+          "subject"
+        ]
+      ]
+    },
+    {
+      "id": "k34",
+      "missing": [
+        [
+          "астрономия",
+          "subject"
+        ],
+        [
+          "телескоп джеймса уэбба",
+          "resource"
+        ]
+      ],
+      "extra": [
+        [
+          "джеймс уэбб",
+          "person"
+        ],
+        [
+          "телескоп",
+          "resource"
+        ]
+      ]
+    },
+    {
+      "id": "k35",
+      "missing": [
+        [
+          "биология",
+          "subject"
+        ],
+        [
+          "хлоропласт",
+          "concept"
+        ],
+        [
+          "хлорофилл",
+          "concept"
+        ]
+      ],
+      "extra": [
+        [
+          "хлоропласты",
+          "resource"
+        ],
+        [
+          "хлорофилл",
+          "resource"
+        ]
+      ]
+    },
+    {
+      "id": "k38",
+      "missing": [
+        [
+          "anki",
+          "resource"
+        ],
+        [
+          "герман эббингауз",
+          "person"
+        ],
+        [
+          "кривая забывания",
+          "concept"
+        ]
+      ],
+      "extra": [
+        [
+          "анки",
+          "organisation"
+        ],
+        [
+          "история",
+          "subject"
+        ],
+        [
+          "кривая забывания эббингауза",
+          "concept"
+        ],
+        [
+          "обучение языкам",
+          "subject"
+        ],
+        [
+          "эббингауз",
+          "person"
+        ]
+      ]
+    },
+    {
+      "id": "k39",
+      "missing": [
+        [
+          "числа фибоначчи",
+          "concept"
+        ]
+      ],
+      "extra": [
+        [
+          "числа фибоначчи",
+          "resource"
+        ]
+      ]
+    },
+    {
+      "id": "k40",
+      "missing": [
+        [
+          "великая китайская стена",
+          "place"
+        ]
+      ],
+      "extra": [
+        [
+          "великая китайская стена",
+          "resource"
+        ]
+      ]
+    },
+    {
+      "id": "k41",
+      "missing": [
+        [
+          "невидимая рука",
+          "concept"
+        ]
+      ],
+      "extra": []
+    },
+    {
+      "id": "k43",
+      "missing": [
+        [
+          "физика",
+          "subject"
+        ]
+      ],
+      "extra": [
+        [
+          "гейзенберг",
+          "person"
+        ]
+      ]
+    },
+    {
+      "id": "k44",
+      "missing": [
+        [
+          "казахское ханство",
+          "place"
+        ]
+      ],
+      "extra": [
+        [
+          "xv век",
+          "concept"
+        ],
+        [
+          "казахское ханство",
+          "organisation"
+        ]
+      ]
+    },
+    {
+      "id": "k47",
+      "missing": [
+        [
+          "экономика",
+          "subject"
+        ]
+      ],
+      "extra": [
+        [
+          "сельское хозяйство",
+          "concept"
+        ]
+      ]
+    },
+    {
+      "id": "k48",
+      "missing": [
+        [
+          "италия",
+          "place"
+        ]
+      ],
+      "extra": [
+        [
+          "экономика",
+          "subject"
+        ]
+      ]
+    },
+    {
+      "id": "k49",
+      "missing": [
+        [
+          "docker",
+          "resource"
+        ],
+        [
+          "виртуальная машина",
+          "concept"
+        ],
+        [
+          "контейнер",
+          "concept"
+        ]
+      ],
+      "extra": [
+        [
+          "docker",
+          "organisation"
+        ],
+        [
+          "виртуальные машины",
+          "resource"
+        ],
+        [
+          "контейнер",
+          "resource"
+        ]
+      ]
+    },
+    {
+      "id": "k50",
+      "missing": [
+        [
+          "вероятность",
+          "concept"
+        ]
+      ],
+      "extra": []
+    }
+  ],
+  "model": "mlx-community/gemma-2-9b-it-4bit",
+  "valid_json": 1.0,
+  "sec_per_note": 8.702381510734558,
+  "peak_ram_gb": 6.119746756,
+  "raw": {
+    "p01": "{\"entities\":[{\"name\":\"Бека\",\"surface\":\"Бекой\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Абая\",\"surface\":\"на Абая\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"Ayeka\",\"surface\":\"Ayeka\",\"kind\":\"project\",\"paragraph\":0},{\"name\":\"дедлайн\",\"surface\":\"дедлайн\",\"kind\":\"topic\",\"paragraph\":0}]}<end_of_turn>",
+    "p02": "{\"entities\":[{\"name\":\"мама\",\"surface\":\"маме\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"сессия\",\"surface\":\"сессию\",\"kind\":\"topic\",\"paragraph\":0},{\"name\":\"Bloom\",\"surface\":\"Bloom\",\"kind\":\"project\",\"paragraph\":1}]}<end_of_turn>",
+    "p03": "{\"entities\":[{\"name\":\"Бека\",\"surface\":\"Бекой\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Бека\",\"surface\":\"Бека\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Ayeka\",\"surface\":\"Ayeka\",\"kind\":\"project\",\"paragraph\":1}]}<end_of_turn>",
+    "p04": "{\"entities\":[{\"name\":\"Алматы\",\"surface\":\"в Алматы\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"Диара\",\"surface\":\"к Диаре\",\"kind\":\"person\",\"paragraph\":0}]}<end_of_turn>",
+    "p05": "{\"entities\":[{\"name\":\"Bloom\",\"surface\":\"Bloom\",\"kind\":\"project\",\"paragraph\":0},{\"name\":\"Тимур\",\"surface\":\"Тимур\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"SwiftUI\",\"surface\":\"SwiftUI\",\"kind\":\"topic\",\"paragraph\":1}]}<end_of_turn>",
+    "p06": "{\"entities\":[{\"name\":\"Ayeka\",\"surface\":\"Ayeka\",\"kind\":\"topic\",\"paragraph\":1}]}<end_of_turn>",
+    "p07": "{\"entities\":[{\"name\":\"Айгерим\",\"surface\":\"Айгерим\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Астана\",\"surface\":\"Астану\",\"kind\":\"place\",\"paragraph\":0}]}<end_of_turn>",
+    "p08": "{\"entities\":[{\"name\":\"Дастан\",\"surface\":\"Дастан\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Дастан\",\"surface\":\"у Дастана\",\"kind\":\"place\",\"paragraph\":1}]} \n<end_of_turn>",
+    "p09": "[]<end_of_turn>",
+    "p10": "{\"entities\":[{\"name\":\"Сержан\",\"surface\":\"Сержаном\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Шымкент\",\"surface\":\"Шымкент\",\"kind\":\"place\",\"paragraph\":0}]} \n<end_of_turn>",
+    "p11": "{\"entities\":[{\"name\":\"Тимур\",\"surface\":\"Тимуру\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Bloom\",\"surface\":\"Bloom\",\"kind\":\"project\",\"paragraph\":0}]}<end_of_turn>",
+    "p12": "{\"entities\":[{\"name\":\"Асель\",\"surface\":\"Асель\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Ayeka\",\"surface\":\"Ayeka\",\"kind\":\"project\",\"paragraph\":1}]}<end_of_turn>",
+    "p13": "{\"entities\":[{\"name\":\"Мадина\",\"surface\":\"Мадиной\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"IELTS\",\"surface\":\"IELTS\",\"kind\":\"topic\",\"paragraph\":0}]}<end_of_turn>",
+    "p14": "{\"entities\":[{\"name\":\"Нур-Султан\",\"surface\":\"Нур-Султане\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"Бека\",\"surface\":\"Бека\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Тимур\",\"surface\":\"Тимур\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Bloom\",\"surface\":\"Bloom\",\"kind\":\"project\",\"paragraph\":1}]}<end_of_turn>",
+    "p15": "{\"entities\":[{\"name\":\"Нурлан\",\"surface\":\"Нурлану\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "p16": "{\"entities\":[{\"name\":\"Ильяс\",\"surface\":\"Ильясом\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "p17": "{\"entities\":[{\"name\":\"Rust\",\"surface\":\"Rust\",\"kind\":\"topic\",\"paragraph\":0},{\"name\":\"Ayeka\",\"surface\":\"Ayeka\",\"kind\":\"project\",\"paragraph\":0},{\"name\":\"Swift\",\"surface\":\"Swift\",\"kind\":\"topic\",\"paragraph\":0}]}<end_of_turn>",
+    "p18": "{\"entities\":[{\"name\":\"Бека\",\"surface\":\"Бекой\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Алматы\",\"surface\":\"в Алматы\",\"kind\":\"place\",\"paragraph\":0}]}<end_of_turn>",
+    "p19": "{\"entities\":[{\"name\":\"Алие\",\"surface\":\"Алие\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"git rebase\",\"surface\":\"git rebase\",\"kind\":\"topic\",\"paragraph\":0}]}<end_of_turn>",
+    "p20": "{\"entities\":[{\"name\":\"врач\",\"surface\":\"врачу\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Айдос\",\"surface\":\"Айдосом\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Кок-Тобе\",\"surface\":\"по Кок-Тобе\",\"kind\":\"place\",\"paragraph\":1}]} \n<end_of_turn>",
+    "p21": "{\"entities\":[{\"name\":\"Тимур\",\"surface\":\"Тимуром\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Bloom\",\"surface\":\"Bloom\",\"kind\":\"topic\",\"paragraph\":0},{\"name\":\"App Store\",\"surface\":\"App Store\",\"kind\":\"place\",\"paragraph\":0}]} \n<end_of_turn>",
+    "p22": "{\"entities\":[{\"name\":\"Асель\",\"surface\":\"Асель\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Япония\",\"surface\":\"Япония\",\"kind\":\"place\",\"paragraph\":0}]}<end_of_turn>",
+    "p23": "{\"entities\":[{\"name\":\"Дамир\",\"surface\":\"Дамира\",\"kind\":\"person\",\"paragraph\":1}]} \n<end_of_turn>",
+    "p24": "{\"entities\":[{\"name\":\"Ayeka\",\"surface\":\"Ayeka\",\"kind\":\"project\",\"paragraph\":0},{\"name\":\"Node\",\"surface\":\"Node\",\"kind\":\"topic\",\"paragraph\":0},{\"name\":\"Бекзат\",\"surface\":\"Бекзату\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "p25": "{\"entities\":[{\"name\":\"Бекзат\",\"surface\":\"Бекзата\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Bloom\",\"surface\":\"Bloom\",\"kind\":\"project\",\"paragraph\":1}]}<end_of_turn>",
+    "k26": "{\"entities\":[{\"name\":\"Мексиканская революция\",\"surface\":\"Мексиканская революция\",\"kind\":\"event\",\"paragraph\":0},{\"name\":\"Франсиско Мадеро\",\"surface\":\"Франсиско Мадеро\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"Панчо Вилья\",\"surface\":\"Панчо Вилья\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "k27": "{\"entities\":[{\"name\":\"Мексика\",\"surface\":\"В Мексике\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"кухня\",\"surface\":\"кухня\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"кукуруза\",\"surface\":\"на основе кукурузы\",\"kind\":\"resource\",\"paragraph\":0},{\"name\":\"тортилья\",\"surface\":\"Тортилья\",\"kind\":\"resource\",\"paragraph\":1}]}<end_of_turn>",
+    "k28": "{\"entities\":[{\"name\":\"Эффект Даннинга-Крюгера\",\"surface\":\"Эффект Даннинга-Крюгера\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Даннинг\",\"surface\":\"Даннинга-Крюгера\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Крюгер\",\"surface\":\"Даннинга-Крюгера\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"когнитивная психология\",\"surface\":\"когнитивной психологии\",\"kind\":\"subject\",\"paragraph\":1}]}<end_of_turn>",
+    "k29": "{\"entities\":[{\"name\":\"Римская империя\",\"surface\":\"Римская империя\",\"kind\":\"organisation\",\"paragraph\":0},{\"name\":\"историки\",\"surface\":\"историки\",\"kind\":\"organisation\",\"paragraph\":1}]}<end_of_turn>",
+    "k30": "{\"entities\":[{\"name\":\"метод Сократа\",\"surface\":\"Метод Сократа\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Сократ\",\"surface\":\"Сократа\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Платон\",\"surface\":\"Платона\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "k31": "{\"entities\":[{\"name\":\"градиентный спуск\",\"surface\":\"Градиентный спуск\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"нейронная сеть\",\"surface\":\"нейронных сетей\",\"kind\":\"resource\",\"paragraph\":1}]}<end_of_turn>",
+    "k32": "{\"entities\":[{\"name\":\"Французская революция\",\"surface\":\"Французская революция\",\"kind\":\"event\",\"paragraph\":0},{\"name\":\"Европа\",\"surface\":\"Европу\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"Робеспьер\",\"surface\":\"Робеспьер\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"якобинцы\",\"surface\":\"якобинцев\",\"kind\":\"organisation\",\"paragraph\":1}]}<end_of_turn>",
+    "k33": "{\"entities\":[{\"name\":\"Думай медленно… решай быстро\",\"surface\":\"Книга «Думай медленно… решай быстро»\",\"kind\":\"resource\",\"paragraph\":0},{\"name\":\"Канеман\",\"surface\":\"Канемана\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"психология\",\"surface\":\"мышления\",\"kind\":\"subject\",\"paragraph\":1}]} \n<end_of_turn>",
+    "k34": "{\"entities\":[{\"name\":\"NASA\",\"surface\":\"NASA\",\"kind\":\"organisation\",\"paragraph\":0},{\"name\":\"Джеймс Уэбб\",\"surface\":\"Джеймса Уэбба\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"телескоп\",\"surface\":\"телескоп\",\"kind\":\"resource\",\"paragraph\":0}]}<end_of_turn>",
+    "k35": "{\"entities\":[{\"name\":\"фотосинтез\",\"surface\":\"Фотосинтез\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"хлоропласты\",\"surface\":\"хлоропластах\",\"kind\":\"resource\",\"paragraph\":0},{\"name\":\"хлорофилл\",\"surface\":\"хлорофилл\",\"kind\":\"resource\",\"paragraph\":1}]}<end_of_turn>",
+    "k36": "{\"entities\":[{\"name\":\"Япония\",\"surface\":\"В Японии\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"кайдзен\",\"surface\":\"принцип кайдзен\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Toyota\",\"surface\":\"Toyota\",\"kind\":\"organisation\",\"paragraph\":1}]}<end_of_turn>",
+    "k37": "{\"entities\":[{\"name\":\"техника Помодоро\",\"surface\":\"Техника Помодоро\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Франческо Чирилло\",\"surface\":\"Франческо Чирилло\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "k38": "{\"entities\":[{\"name\":\"интервальное повторение\",\"surface\":\"Интервальное повторение\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"психология\",\"surface\":\"в психологии\",\"kind\":\"subject\",\"paragraph\":0},{\"name\":\"история\",\"surface\":\"в истории\",\"kind\":\"subject\",\"paragraph\":0},{\"name\":\"обучение языкам\",\"surface\":\"в истории обучения языкам\",\"kind\":\"subject\",\"paragraph\":0},{\"name\":\"Анки\",\"surface\":\"Анки\",\"kind\":\"organisation\",\"paragraph\":1},{\"name\":\"кривая забывания Эббингауза\",\"surface\":\"кривой забывания Эббингауза\",\"kind\":\"concept\",\"paragraph\":1},{\"name\":\"Эббингауз\",\"surface\":\"Эббингауза\",\"kind\":\"person\",\"paragraph\":1}]}<end_of_turn>",
+    "k39": "{\"entities\":[{\"name\":\"рекурсия\",\"surface\":\"Рекурсия\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"числа Фибоначчи\",\"surface\":\"числа Фибоначчи\",\"kind\":\"resource\",\"paragraph\":0}]}<end_of_turn>",
+    "k40": "{\"entities\":[{\"name\":\"Великая Китайская стена\",\"surface\":\"Великая Китайская стена\",\"kind\":\"resource\",\"paragraph\":0},{\"name\":\"династия Мин\",\"surface\":\"при династии Мин\",\"kind\":\"organisation\",\"paragraph\":1}]}<end_of_turn>",
+    "k41": "{\"entities\":[{\"name\":\"Капитализм\",\"surface\":\"Капитализм\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Адам Смит\",\"surface\":\"Адам Смит\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Богатство народов\",\"surface\":\"«Богатство народов»\",\"kind\":\"resource\",\"paragraph\":0},{\"name\":\"экономика\",\"surface\":\"в экономике\",\"kind\":\"subject\",\"paragraph\":1}]}<end_of_turn>",
+    "k42": "{\"entities\":[{\"name\":\"ООН\",\"surface\":\"ООН\",\"kind\":\"organisation\",\"paragraph\":0},{\"name\":\"Вторая мировая война\",\"surface\":\"Вторая мировая война\",\"kind\":\"event\",\"paragraph\":0}]}<end_of_turn>",
+    "k43": "{\"entities\":[{\"name\":\"принцип неопределённости Гейзенберга\",\"surface\":\"Принцип неопределённости Гейзенберга\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Гейзенберг\",\"surface\":\"Гейзенберга\",\"kind\":\"person\",\"paragraph\":0}]}<end_of_turn>",
+    "k44": "{\"entities\":[{\"name\":\"Казахское ханство\",\"surface\":\"Казахское ханство\",\"kind\":\"organisation\",\"paragraph\":0},{\"name\":\"XV век\",\"surface\":\"XV век\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Керей\",\"surface\":\"Керея\",\"kind\":\"person\",\"paragraph\":0},{\"name\":\"Жанибек\",\"surface\":\"Жанибека\",\"kind\":\"person\",\"paragraph\":0}]}<end_of_turn>",
+    "k45": "{\"entities\":[{\"name\":\"теория когнитивной нагрузки\",\"surface\":\"Cognitive load theory\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Джон Свеллер\",\"surface\":\"Джон Свеллер\",\"kind\":\"person\",\"paragraph\":0}]}<end_of_turn>",
+    "k46": "{\"entities\":[{\"name\":\"Операция Барбаросса\",\"surface\":\"Операция Барбаросса\",\"kind\":\"event\",\"paragraph\":0},{\"name\":\"Германия\",\"surface\":\"Германия\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"СССР\",\"surface\":\"СССР\",\"kind\":\"place\",\"paragraph\":0}]}<end_of_turn>",
+    "k47": "{\"entities\":[{\"name\":\"Бразилия\",\"surface\":\"Бразилия\",\"kind\":\"place\",\"paragraph\":0},{\"name\":\"сельское хозяйство\",\"surface\":\"сельского хозяйства\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"кофе\",\"surface\":\"кофе\",\"kind\":\"resource\",\"paragraph\":1}]}<end_of_turn>",
+    "k48": "{\"entities\":[{\"name\":\"принцип Парето\",\"surface\":\"Принцип Парето\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"Вильфредо Парето\",\"surface\":\"Вильфредо Парето\",\"kind\":\"person\",\"paragraph\":1},{\"name\":\"экономика\",\"surface\":\"итальянского экономиста\",\"kind\":\"subject\",\"paragraph\":1}]}<end_of_turn>",
+    "k49": "{\"entities\":[{\"name\":\"Docker\",\"surface\":\"Docker\",\"kind\":\"organisation\",\"paragraph\":0},{\"name\":\"контейнер\",\"surface\":\"контейнер\",\"kind\":\"resource\",\"paragraph\":0},{\"name\":\"виртуальные машины\",\"surface\":\"виртуальных машин\",\"kind\":\"resource\",\"paragraph\":0}]}<end_of_turn>",
+    "k50": "{\"entities\":[{\"name\":\"теорема Байеса\",\"surface\":\"Теорема Байеса\",\"kind\":\"concept\",\"paragraph\":0},{\"name\":\"машинное обучение\",\"surface\":\"машинном обучении\",\"kind\":\"concept\",\"paragraph\":1},{\"name\":\"медицина\",\"surface\":\"медицине\",\"kind\":\"subject\",\"paragraph\":1}]}<end_of_turn>"
+  }
+}
