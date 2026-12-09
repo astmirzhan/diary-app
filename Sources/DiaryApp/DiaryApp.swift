@@ -85,10 +85,12 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+                .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
         } detail: {
-            detail
+            detail.pageBackground()
         }
+        .tint(Theme.accent)
+        .toolbarBackground(Theme.background, for: .windowToolbar)
         .alert("Error", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
