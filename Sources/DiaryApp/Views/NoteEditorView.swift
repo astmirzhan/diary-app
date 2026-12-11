@@ -21,18 +21,32 @@ struct NoteEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showTrackers { trackerFields.padding([.horizontal, .top], 16) }
-            TextEditor(text: $draft.body)
-                .font(.body)
-                .padding(12)
-            LinksBar(entities: linkedEntities) { model.undoLink(entityID: $0, note: draft) }
-            SuggestionsBar(
-                mentions: model.graph.unresolvedMentions.filter { $0.entryID == draft.id },
-                entities: model.graph.entities,
-                onResolve: { model.resolve(mentionID: $0, entityID: $1) },
-                onDismiss: { model.dismiss(mentionID: $0) }
-            )
+            VStack(alignment: .leading, spacing: 14) {
+                if showTrackers { trackerFields }
+                TextEditor(text: $draft.body)
+                    .font(Theme.serif(17))
+                    .lineSpacing(5)
+                    .foregroundStyle(Theme.ink)
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
+            }
+            .frame(maxWidth: Theme.readingWidth)
+            .padding(.horizontal, 32)
+            .padding(.top, 12)
+            .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                LinksBar(entities: linkedEntities) { model.undoLink(entityID: $0, note: draft) }
+                SuggestionsBar(
+                    mentions: model.graph.unresolvedMentions.filter { $0.entryID == draft.id },
+                    entities: model.graph.entities,
+                    onResolve: { model.resolve(mentionID: $0, entityID: $1) },
+                    onDismiss: { model.dismiss(mentionID: $0) }
+                )
+            }
+            .frame(maxWidth: Theme.readingWidth + 40)
+            .frame(maxWidth: .infinity)
         }
+        .background(Theme.background)
         .onChange(of: weightText) { _, text in draft.weight = WeightInput.apply(text, current: draft.weight) }
         .onChange(of: draft) { _, _ in scheduleSave() }
         .onChange(of: model.diskCheck) { _, _ in reloadIfUnchanged() }
@@ -46,18 +60,31 @@ struct NoteEditorView: View {
     }
 
     private var trackerFields: some View {
-        HStack(spacing: 20) {
-            HStack {
-                Text("Weight")
-                TextField("kg", text: $weightText)
-                    .textFieldStyle(.roundedBorder).frame(width: 70)
-                Text("kg").foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "scalemass").foregroundStyle(Theme.muted)
+                TextField("–", text: $weightText)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 44)
+                Text("kg").foregroundStyle(Theme.muted)
             }
-            Stepper(value: Binding(get: { draft.mood ?? 5 }, set: { draft.mood = $0 }), in: 1...10) {
-                Text("Mood \(draft.mood.map(String.init) ?? "–")")
+            .trackerPill()
+            HStack(spacing: 6) {
+                Image(systemName: "face.smiling").foregroundStyle(Theme.muted)
+                Text("Mood")
+                Text(draft.mood.map(String.init) ?? "–")
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.accent)
+                Stepper("Mood", value: Binding(get: { draft.mood ?? 5 }, set: { draft.mood = $0 }), in: 1...10)
+                    .labelsHidden()
+                    .controlSize(.small)
             }
+            .trackerPill()
             Spacer()
         }
+        .font(.callout)
+        .foregroundStyle(Theme.ink)
     }
 
     private func scheduleSave() {
@@ -93,5 +120,14 @@ struct NoteEditorView: View {
     private func show(_ note: Note) {
         draft = note
         weightText = WeightInput.format(note.weight)
+    }
+}
+
+private extension View {
+    func trackerPill() -> some View {
+        padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
     }
 }

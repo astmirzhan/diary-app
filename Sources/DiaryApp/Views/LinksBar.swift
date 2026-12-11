@@ -11,19 +11,23 @@ struct LinksBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(entities) { entity in
-                        HStack(spacing: 4) {
-                            Text(entity.name)
-                            Button { onUnlink(entity.id) } label: { Image(systemName: "xmark") }
-                                .buttonStyle(.borderless)
-                                .help("Unlink")
+                        HStack(spacing: 5) {
+                            Circle().fill(Theme.accent).frame(width: 5, height: 5)
+                            Text(entity.name).foregroundStyle(Theme.ink)
+                            Button { onUnlink(entity.id) } label: {
+                                Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Theme.muted)
+                            .help("Unlink")
                         }
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(.quaternary.opacity(0.5), in: Capsule())
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Theme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .padding(.horizontal, 20).padding(.vertical, 6)
             }
         }
     }

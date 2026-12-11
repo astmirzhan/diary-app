@@ -13,24 +13,39 @@ struct SuggestionsBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(mentions) { mention in
-                        HStack(spacing: 4) {
-                            Text("\(mention.name):").foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text(mention.name).foregroundStyle(Theme.muted)
                             ForEach(mention.candidateEntityIDs, id: \.self) { id in
                                 if let entity = entities.first(where: { $0.id == id }) {
-                                    Button(entity.name) { onResolve(mention.id, id) }
+                                    choice(entity.name) { onResolve(mention.id, id) }
                                 }
                             }
-                            Button("New") { onResolve(mention.id, nil) }
-                            Button { onDismiss(mention.id) } label: { Image(systemName: "xmark") }
-                                .help("Dismiss")
+                            choice("New") { onResolve(mention.id, nil) }
+                            Button { onDismiss(mention.id) } label: {
+                                Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Theme.muted)
+                            .help("Dismiss")
                         }
-                        .buttonStyle(.bordered).controlSize(.small)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(.quaternary, in: Capsule())
+                        .font(.caption)
+                        .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 5)
+                        .background(Theme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.horizontal, 20).padding(.vertical, 8)
             }
         }
+    }
+
+    private func choice(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(Theme.accent.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

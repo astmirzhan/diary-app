@@ -22,15 +22,19 @@ struct TrackersView: View {
                 chart("Mood", points.compactMap { p in p.mood.map { (p.day, Double($0)) } })
             }
         }
-        .padding(12)
+        .padding(16)
     }
 
     private func chart(_ title: String, _ data: [(String, Double)]) -> some View {
         VStack(alignment: .leading) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.caption).foregroundStyle(Theme.muted)
             Chart(data, id: \.0) { item in
                 LineMark(x: .value("Day", item.0), y: .value(title, item.1))
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(Theme.accent)
                 PointMark(x: .value("Day", item.0), y: .value(title, item.1))
+                    .foregroundStyle(Theme.accent)
+                    .symbolSize(24)
             }
             .chartXAxis(.hidden)
             .chartYScale(domain: .automatic(includesZero: false))
