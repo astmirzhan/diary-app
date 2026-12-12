@@ -8,6 +8,7 @@ struct GraphScreen: View {
 
     var body: some View {
         GraphCanvasView(snapshot: snapshot, onOpen: open)
+            .background(Theme.background)
             .inspector(isPresented: Binding(
                 get: { selectedEntity != nil },
                 set: { if !$0 { selectedEntityID = nil } }

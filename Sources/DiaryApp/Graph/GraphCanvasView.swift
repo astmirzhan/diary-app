@@ -172,8 +172,8 @@ struct GraphCanvasView: View {
             }
         }
         let faded = hovered != nil
-        context.stroke(plain, with: .color(.secondary.opacity(faded ? 0.08 : 0.3)), lineWidth: 0.7)
-        context.stroke(lit, with: .color(.secondary.opacity(0.8)), lineWidth: 1)
+        context.stroke(plain, with: .color(Theme.muted.opacity(faded ? 0.08 : 0.28)), lineWidth: 0.7)
+        context.stroke(lit, with: .color(Theme.accent.opacity(0.7)), lineWidth: 1)
 
         let showLabels = scale >= Self.labelMinScale
         for node in snapshot.nodes {
@@ -186,7 +186,7 @@ struct GraphCanvasView: View {
             let emphasis = node.id == hovered
             context.fill(
                 Path(ellipseIn: dot),
-                with: .color(emphasis ? .primary : .secondary.opacity(on ? 0.9 : 0.2))
+                with: .color(nodeColor(node, emphasis: emphasis, lit: on))
             )
             if showLabels {
                 var text: GraphicsContext.ResolvedText
@@ -196,10 +196,17 @@ struct GraphCanvasView: View {
                     text = context.resolve(Text(node.label).font(.system(size: 10)))
                     model.labels[node.id] = text
                 }
-                text.shading = .color(.secondary.opacity(on ? 1 : 0.25))
+                text.shading = .color(Theme.ink.opacity(on ? 0.75 : 0.2))
                 context.draw(text, at: CGPoint(x: s.x, y: s.y + r + 7), anchor: .center)
             }
         }
+    }
+
+    /// Entities in clay, notes in soft ink; the hovered node is drawn at full strength.
+    private func nodeColor(_ node: GraphNode, emphasis: Bool, lit: Bool) -> Color {
+        let base = node.kind == .note ? Theme.muted : Theme.accent
+        if emphasis { return base }
+        return base.opacity(lit ? 0.85 : 0.18)
     }
 
     // MARK: - Gestures

@@ -90,7 +90,10 @@ final class QuickCapturePanel {
         panel.isReleasedWhenClosed = false
 
         let tv = CaptureTextView()
-        tv.font = .systemFont(ofSize: 15)
+        tv.font = NSFont(descriptor: NSFont.systemFont(ofSize: 16).fontDescriptor.withDesign(.serif)
+            ?? NSFont.systemFont(ofSize: 16).fontDescriptor, size: 16)
+        tv.textColor = NSColor(Theme.ink)
+        tv.insertionPointColor = NSColor(Theme.accent)
         tv.isRichText = false
         tv.drawsBackground = false
         tv.textContainerInset = NSSize(width: 6, height: 6)
@@ -105,9 +108,13 @@ final class QuickCapturePanel {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = false
 
-        let effect = NSVisualEffectView()
-        effect.material = .hudWindow
-        effect.state = .active
+        // Paper card: cream fill, rounded corners, hairline border.
+        let effect = NSView()
+        effect.wantsLayer = true
+        effect.layer?.backgroundColor = NSColor(Theme.background).cgColor
+        effect.layer?.cornerRadius = 14
+        effect.layer?.borderWidth = 1
+        effect.layer?.borderColor = NSColor(Theme.border).cgColor
         scroll.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(scroll)
 
@@ -127,6 +134,18 @@ final class QuickCapturePanel {
             scroll.topAnchor.constraint(equalTo: effect.topAnchor, constant: 28),
             scroll.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -12)
         ])
+        let title = NSTextField(labelWithString: "Quick note")
+        title.font = .systemFont(ofSize: 11, weight: .medium)
+        title.textColor = NSColor(Theme.accent)
+        title.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(title)
+        NSLayoutConstraint.activate([
+            title.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 18),
+            title.topAnchor.constraint(equalTo: effect.topAnchor, constant: 10)
+        ])
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
         panel.contentView = effect
         return panel
     }
